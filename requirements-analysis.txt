@@ -1,0 +1,11 @@
+# Python 3.12.3. torch==2.8.0 is the CUDA 12.8 build used for EfficientNetV2 and the SSL encoder.
+numpy==2.3.2
+pandas==3.0.3
+scikit-learn==1.8.0
+scipy==1.17.1
+matplotlib==3.10.5
+torch==2.8.0
+tqdm==4.66.2
+
+# Checkpoint download only. Not imported by the figure or metric scripts.
+huggingface_hub

@@ -15,23 +15,23 @@ A new build matches these values when it uses the same DeepECG study split, the 
 
 ## Environment
 
-Figures, tables, EfficientNetV2, and the SSL encoder:
+Two environments. They do not share a Python version.
+
+Figures, tables, EfficientNetV2, and the SSL encoder use Python 3.12.3:
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-analysis.txt
 ```
 
-`requirements.txt` pins the packages used to redraw the figures: pandas 3.0.3, scikit-learn 1.8.0, scipy 1.17.1, matplotlib, torch.
+That file pins numpy 2.3.2, pandas 3.0.3, scikit-learn 1.8.0, scipy 1.17.1, matplotlib 3.10.5, torch 2.8.0, and tqdm 4.66.2. `huggingface_hub` in the same file is only the checkpoint download client.
 
-ResNet-50 is a TensorFlow 2.13 checkpoint. Use a separate Python 3.9 environment:
+ResNet-50 is a TensorFlow 2.13.1 checkpoint and does not load on Python 3.12. Use Python 3.9:
 
 ```bash
-pip install numpy==1.24.3 tensorflow==2.13.1 tensorflow-addons==0.21.0 \
-  grpcio==1.56.2 protobuf==4.23.4 typing-extensions==4.5.0 \
-  cryptography==41.0.7 cffi==1.15.1
+pip install -r requirements-resnet50.txt
 ```
 
-Call that interpreter below as `python3.9`. It does not load on Python 3.12.
+Call that interpreter below as `python3.9`.
 
 ## Data
 
