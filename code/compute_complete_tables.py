@@ -27,8 +27,19 @@ from paths import default_paths  # noqa: E402
 _PATHS = default_paths()
 
 from probability_calibration import apply_platt_and_temperature, fit_platt_and_temperature  # noqa: E402
+from racoknn_config import load_config  # noqa: E402
 from rs_score import compute_rationality_score  # noqa: E402
 from strategy_c_utils import apply_strategy_c, entropy_confidence  # noqa: E402
+
+_CFG = load_config()
+_K = int(_CFG["fusion"]["knn_k"])
+_BETA = float(_CFG["fusion"]["beta"])
+_CENTER = float(_CFG["fusion"]["gate_center"])
+_N_BOOT = int(_CFG["uncertainty"]["n_boot"])
+_SEED_PRIMARY = int(_CFG["uncertainty"]["primary_seed"])
+_SEED_AUPRC = int(_CFG["uncertainty"]["auprc_seed"])
+_SEED_BRIER = int(_CFG["uncertainty"]["brier_seed"])
+_SEED_SUBGROUP = int(_CFG["uncertainty"]["subgroup_seed"])
 
 CACHE_DIR = ROOT / "result" / "score_cache"
 OUT_JSON = ROOT / "result" / "complete_metrics_and_tables.json"
@@ -40,8 +51,8 @@ def fast_boot_auroc_pair(
     s0: np.ndarray,
     s1: np.ndarray,
     groups: np.ndarray,
-    n_boot: int = 1000,
-    seed: int = 0,
+    n_boot: int = _N_BOOT,
+    seed: int = _SEED_PRIMARY,
 ) -> dict:
     """Exact tie-aware patient-cluster bootstrap for paired AUROC using pre-sorted arrays."""
     y = np.asarray(y, dtype=int)
@@ -121,7 +132,9 @@ def fast_boot_auroc_pair(
     }
 
 
-def knn_mean_gpu(ref: np.ndarray, ref_p: np.ndarray, query: np.ndarray, k: int = 21, largest: bool = False, chunk: int = 2048) -> np.ndarray:
+def knn_mean_gpu(ref: np.ndarray, ref_p: np.ndarray, query: np.ndarray, k: int | None = None, largest: bool = False, chunk: int = 2048) -> np.ndarray:
+    if k is None:
+        k = _K
     ref_t = torch.as_tensor(ref, dtype=torch.float32, device=DEVICE)
     ref_sq = (ref_t * ref_t).sum(1)
     pref = torch.as_tensor(ref_p, dtype=torch.float32, device=DEVICE)
@@ -188,8 +201,8 @@ def cluster_boot_pair(
     s1: np.ndarray,
     groups: np.ndarray,
     metric_fn,
-    n_boot: int = 1000,
-    seed: int = 0,
+    n_boot: int = _N_BOOT,
+    seed: int = _SEED_PRIMARY,
 ) -> dict:
     y = np.asarray(y, dtype=int)
     s0 = np.asarray(s0, dtype=np.float64)
@@ -233,8 +246,8 @@ def cluster_boot_diff_only(
     s0: np.ndarray,
     s1: np.ndarray,
     groups: np.ndarray,
-    n_boot: int = 1000,
-    seed: int = 0,
+    n_boot: int = _N_BOOT,
+    seed: int = _SEED_PRIMARY,
 ) -> dict:
     y = np.asarray(y, dtype=int)
     s0 = np.asarray(s0, dtype=np.float64)
@@ -276,19 +289,19 @@ def eval_comparators(
     p_raco: np.ndarray,
     groups: np.ndarray,
 ) -> dict:
-    p_knn = knn_mean_gpu(z_adapt, p_adapt, z_test, k=21, largest=False)
+    p_knn = knn_mean_gpu(z_adapt, p_adapt, z_test, k=_K, largest=False)
     rs = compute_rationality_score(z_adapt, z_test)
     conf = entropy_confidence(p_test)
-    p_knn_far = knn_mean_gpu(z_adapt, p_adapt, z_test, k=21, largest=True)
+    p_knn_far = knn_mean_gpu(z_adapt, p_adapt, z_test, k=_K, largest=True)
     p_far_raco = apply_strategy_c(p_test, rs, conf, p_knn_far)
 
-    # Entropy-only kNN gate (RS fixed at 0.5 neutral -> only C - 0.5 drives gate)
-    lam_ent = 1.0 / (1.0 + np.exp(-(2.0 * (conf - 0.5))))
+    # Entropy-only kNN gate (RS fixed at the gate center -> only confidence drives the gate)
+    lam_ent = 1.0 / (1.0 + np.exp(-(_BETA * (conf - _CENTER))))
     p_ent_knn = lam_ent * p_test + (1.0 - lam_ent) * p_knn
 
-    # MSP-confidence kNN gate (MSP confidence c_msp = 2*|p - 0.5| in [0,1], centered at 0.5)
+    # MSP-confidence kNN gate. c_msp = 2*|p - 0.5| stays in [0, 1].
     c_msp = 2.0 * np.abs(p_test - 0.5)
-    lam_msp = 1.0 / (1.0 + np.exp(-(2.0 * (c_msp - 0.5))))
+    lam_msp = 1.0 / (1.0 + np.exp(-(_BETA * (c_msp - _CENTER))))
     p_msp_knn = lam_msp * p_test + (1.0 - lam_msp) * p_knn
 
     p_t3a = t3a_gpu(z_adapt, p_adapt, z_test)
@@ -319,7 +332,7 @@ def eval_comparators(
         if name == "Baseline":
             res[name] = {"auc": float(roc_auc_score(y_test, sc)), "diff": 0.0, "diff_ci": [0.0, 0.0], "p_cluster": None}
         else:
-            r = fast_boot_auroc_pair(y_test, p_test, sc, groups, n_boot=1000, seed=0)
+            r = fast_boot_auroc_pair(y_test, p_test, sc, groups, n_boot=_N_BOOT, seed=_SEED_PRIMARY)
             res[name] = {"auc": r["raco"], "diff": r["diff"], "diff_ci": r["diff_ci"], "p_cluster": r["p_cluster"]}
     return res
 
@@ -346,9 +359,9 @@ def main() -> None:
             pl0 = d["p_platt"].astype(float)
             pl1 = d["p_raco_platt"].astype(float)
 
-            auroc_res = fast_boot_auroc_pair(y, p0, p1, subj, n_boot=1000, seed=0)
-            auprc_res = cluster_boot_pair(y, p0, p1, subj, average_precision_score, n_boot=1000, seed=1)
-            brier_res = cluster_boot_pair(y, pl0, pl1, subj, brier_score_loss, n_boot=1000, seed=2)
+            auroc_res = fast_boot_auroc_pair(y, p0, p1, subj, n_boot=_N_BOOT, seed=_SEED_PRIMARY)
+            auprc_res = cluster_boot_pair(y, p0, p1, subj, average_precision_score, n_boot=_N_BOOT, seed=_SEED_AUPRC)
+            brier_res = cluster_boot_pair(y, pl0, pl1, subj, brier_score_loss, n_boot=_N_BOOT, seed=_SEED_BRIER)
             out["primary"][cohort][model] = {
                 "n_ecg": int(len(y)),
                 "n_patient": int(len(pd.unique(subj))),
@@ -375,7 +388,7 @@ def main() -> None:
             sg_out = {}
             for sname, mask in strata:
                 ym, s0m, s1m, gm = y[mask], p0[mask], p1[mask], subj[mask]
-                sg_res = fast_boot_auroc_pair(ym, s0m, s1m, gm, n_boot=1000, seed=3)
+                sg_res = fast_boot_auroc_pair(ym, s0m, s1m, gm, n_boot=_N_BOOT, seed=_SEED_SUBGROUP)
                 sg_res["n"] = int(mask.sum())
                 sg_res["n_patient"] = int(len(pd.unique(gm)))
                 sg_res["pos_rate"] = float(ym.mean())
@@ -414,7 +427,7 @@ def main() -> None:
                 for _ in range(5):
                     idx_s = rng.choice(len(z_mhi_adapt), size=sz, replace=False)
                     rs_s = compute_rationality_score(z_mhi_adapt[idx_s], z_test)
-                    knn_s = knn_mean_gpu(z_mhi_adapt[idx_s], p_adapt[idx_s], z_test, k=min(21, sz), largest=False)
+                    knn_s = knn_mean_gpu(z_mhi_adapt[idx_s], p_adapt[idx_s], z_test, k=min(_K, sz), largest=False)
                     pr = apply_strategy_c(p_test, rs_s, conf, knn_s)
                     aucs.append(float(roc_auc_score(y_test, pr)))
                 size_res[str(sz)] = float(np.mean(aucs))

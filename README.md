@@ -33,6 +33,10 @@ pip install -r requirements-resnet50.txt
 
 Call that interpreter below as `python3.9`.
 
+## Configuration
+
+`configs/racoknn.yaml` holds the settings used for the reported analyses: neighbor count, fusion scales, the P99 reliability map, covariance shrinkage, patient-cluster bootstrap count and seeds, and the cohort age, outcome window, and patient fractions. `build_cohorts.py`, `code/run_holdout_racoknn.py`, `code/compute_complete_tables.py`, and `code/figures/make_figures.py` read that file. Result tables written as JSON stay out of git; this YAML file does not.
+
 ## Data
 
 Credentialed PhysioNet downloads:

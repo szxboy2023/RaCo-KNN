@@ -1,0 +1,39 @@
+# Settings used for the reported RaCo-KNN analyses.
+# build_cohorts.py, code/run_holdout_racoknn.py, code/compute_complete_tables.py,
+# and code/figures/make_figures.py read this file.
+
+fusion:
+  knn_k: 21
+  distance: euclidean
+  neighbor_aggregate: mean
+  alpha: 2.0
+  beta: 2.0
+  gate_center: 0.5
+
+reliability:
+  method: p99_linear
+  calibrate_percentile: 99.0
+  covariance_shrinkage: 0.01
+
+confidence:
+  method: binary_shannon_entropy
+  eps: 1.0e-8
+
+calibration:
+  method: platt
+  threshold: youden
+
+uncertainty:
+  method: patient_cluster_bootstrap
+  n_boot: 1000
+  primary_seed: 0
+  auprc_seed: 1
+  brier_seed: 2
+  subgroup_seed: 3
+
+cohort:
+  seed: 0
+  calibration_fraction: 0.01
+  test_fraction: 0.30
+  min_age_years: 18
+  outcome_window_days: 1825

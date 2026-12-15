@@ -10,13 +10,16 @@ removed and test or calibration rows must belong to the test split.
 from __future__ import annotations
 
 import argparse
+import sys
 import zipfile
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "code"))
 from paths import default_paths
+from racoknn_config import load_config
 
 LABEL_COLUMNS = [
     "subject_id",
@@ -90,24 +93,24 @@ def patient_roles(subject_ids: pd.Series, seed: int, cal_frac: float, test_frac:
     return roles
 
 
-def _positive(days_from_af: pd.Series) -> pd.Series:
+def _positive(days_from_af: pd.Series, window_days: int) -> pd.Series:
     # Negative days_from_af means the first AF record is after the ECG.
-    return days_from_af.notna() & days_from_af.ge(-1825) & days_from_af.lt(0)
+    return days_from_af.notna() & days_from_af.ge(-window_days) & days_from_af.lt(0)
 
 
-def select_pop(df: pd.DataFrame, split_applies: bool) -> pd.DataFrame:
-    keep = df["sinus"].eq(1) & df["age"].ge(18) & (df["days_from_af"].isna() | df["days_from_af"].lt(0))
+def select_pop(df: pd.DataFrame, split_applies: bool, min_age: int, window_days: int) -> pd.DataFrame:
+    keep = df["sinus"].eq(1) & df["age"].ge(min_age) & (df["days_from_af"].isna() | df["days_from_af"].lt(0))
     if split_applies:
         keep = keep & df["split"].ne("train")
     out = df.loc[keep].copy()
-    out["afib_5y"] = _positive(out["days_from_af"]).astype("int64")
+    out["afib_5y"] = _positive(out["days_from_af"], window_days).astype("int64")
     return out
 
 
-def select_prec(df: pd.DataFrame, split_applies: bool) -> pd.DataFrame:
-    pos = _positive(df["days_from_af"])
-    neg = df["days_from_af"].isna() & df["days_from_latest"].ge(1825)
-    keep = df["sinus"].eq(1) & df["age"].ge(18) & (pos | neg)
+def select_prec(df: pd.DataFrame, split_applies: bool, min_age: int, window_days: int) -> pd.DataFrame:
+    pos = _positive(df["days_from_af"], window_days)
+    neg = df["days_from_af"].isna() & df["days_from_latest"].ge(window_days)
+    keep = df["sinus"].eq(1) & df["age"].ge(min_age) & (pos | neg)
     if split_applies:
         keep = keep & df["split"].eq("test")
     out = df.loc[keep].copy()
@@ -151,10 +154,13 @@ def write_cohort(df: pd.DataFrame, dest: Path) -> dict:
 def build(labels: pd.DataFrame, split: pd.DataFrame, pop_dir: Path, prec_dir: Path, seed: int, cal_frac: float, test_frac: float, counts_only: bool) -> None:
     split_applies = bool(labels["study_id"].isin(set(split["study_id"])).any())
     labeled = attach_split(labels, split)
+    rules = load_config()["cohort"]
+    min_age = int(rules["min_age_years"])
+    window_days = int(rules["outcome_window_days"])
     print(f"split_applies={split_applies}")
     for cohort, selected, restrict in (
-        ("mimic_pop", select_pop(labeled, split_applies), split_applies),
-        ("mimic_prec", select_prec(labeled, split_applies), split_applies),
+        ("mimic_pop", select_pop(labeled, split_applies, min_age, window_days), split_applies),
+        ("mimic_prec", select_prec(labeled, split_applies, min_age, window_days), split_applies),
     ):
         assigned = assign_roles(selected, seed, cal_frac, test_frac, test_split_only=restrict)
         dest = pop_dir if cohort == "mimic_pop" else prec_dir
@@ -174,9 +180,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--split", type=Path, default=defaults["split_csv"])
     parser.add_argument("--pop-dir", type=Path, default=defaults["mimic_pop"])
     parser.add_argument("--prec-dir", type=Path, default=defaults["mimic_prec"])
-    parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--cal-frac", type=float, default=0.01)
-    parser.add_argument("--test-frac", type=float, default=0.30)
+    rules = load_config()["cohort"]
+    parser.add_argument("--seed", type=int, default=int(rules["seed"]))
+    parser.add_argument("--cal-frac", type=float, default=float(rules["calibration_fraction"]))
+    parser.add_argument("--test-frac", type=float, default=float(rules["test_fraction"]))
     parser.add_argument("--counts-only", action="store_true")
     return parser.parse_args()
 

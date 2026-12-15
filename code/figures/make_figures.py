@@ -32,14 +32,29 @@ sys.path.insert(0, str(ROOT / "code"))
 
 from confusion_migration_plot import draw_confusion_migration_on_ax, migration_legend_handles_labels
 from probability_calibration import apply_platt_and_temperature, fit_platt_and_temperature
+from racoknn_config import load_config
 from rs_score import compute_rationality_score
 from run_holdout_racoknn import cluster_indices, knn_mean, youden_threshold
 from strategy_c_utils import apply_strategy_c, entropy_confidence
 
 OUT = ROOT / "result"
 CACHE = ROOT / "result" / "score_cache"
-N_BOOT = 1000
-SEED = 0
+_CFG = load_config()
+N_BOOT = int(_CFG["uncertainty"]["n_boot"])
+SEED = int(_CFG["uncertainty"]["primary_seed"])
+_K = int(_CFG["fusion"]["knn_k"])
+_ALPHA = float(_CFG["fusion"]["alpha"])
+_BETA = float(_CFG["fusion"]["beta"])
+_P99 = float(_CFG["reliability"]["calibrate_percentile"])
+_SHRINK = float(_CFG["reliability"]["covariance_shrinkage"])
+
+
+def _shown(value: float) -> str:
+    number = float(value)
+    if number.is_integer():
+        return str(int(number))
+    return str(number)
+
 
 BLUE = "#1F4E79"
 CORAL = "#C65D4E"
@@ -359,12 +374,12 @@ def figure1() -> None:
     # Stage 2: Three signals
     _draw_box(
         ax_b, 0.24, 0.64, 0.23, 0.23,
-        "Neighborhood Consensus (p_kNN)\nEuclidean k=21 nearest repository\nECGs in SSL space; mean frozen p_i",
+        f"Neighborhood Consensus (p_kNN)\nEuclidean k={_K} nearest repository\nECGs in SSL space; mean frozen p_i",
         fc="#F1F5F9", ec=BLUE, lw=1.1, fontsize=8.5, bold_first=True,
     )
     _draw_box(
         ax_b, 0.24, 0.36, 0.23, 0.23,
-        "Mahalanobis Reliability R(z)\nd_M(z) to repository (μ, Σ_0.01);\nR(z) = clip(1 − d_M / d_99, 0, 1)",
+        f"Mahalanobis Reliability R(z)\nd_M(z) to repository (μ, Σ_{_shown(_SHRINK)});\nR(z) = clip(1 − d_M / d_{_shown(_P99)}, 0, 1)",
         fc="#F1F5F9", ec=BLUE, lw=1.1, fontsize=8.5, bold_first=True,
     )
     _draw_box(
@@ -383,7 +398,7 @@ def figure1() -> None:
         "Reliability-Aware Gated Fusion\n(Zero target labels; weights fixed)\n\n"
         "w = σ(α(R − 0.5) + β(C − 0.5))\n"
         "p_raco = w · p + (1 − w) · p_kNN\n"
-        "(α = β = 2, k = 21)\n\n"
+        f"(α = {_shown(_ALPHA)}, β = {_shown(_BETA)}, k = {_K})\n\n"
         "Used directly for AUROC / AUPRC",
         fc="#FEF2F2", ec=CORAL, lw=1.3, fontsize=8.5, bold_first=True,
     )

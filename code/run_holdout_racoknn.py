@@ -29,14 +29,16 @@ ROOT = _repo_root()
 sys.path.insert(0, str(ROOT / "code"))
 
 from probability_calibration import apply_platt_and_temperature, fit_platt_and_temperature
+from racoknn_config import load_config
 from strategy_c_utils import apply_strategy_c, entropy_confidence
 
 HOLDOUT = Path(os.environ.get("RACOKNN_HOLDOUT", ROOT / "data" / "cohorts"))
 FEAT = Path(os.environ.get("RACOKNN_FEAT", ROOT / "data" / "cohorts"))
 OUT = Path(os.environ.get("RACOKNN_OUT", ROOT / "result"))
-K = 21
-N_BOOT = 1000
-SEED = 0
+_CFG = load_config()
+K = int(_CFG["fusion"]["knn_k"])
+N_BOOT = int(_CFG["uncertainty"]["n_boot"])
+SEED = int(_CFG["uncertainty"]["primary_seed"])
 
 
 def knn_mean(ref: np.ndarray, ref_p: np.ndarray, query: np.ndarray, k: int = K, chunk: int = 2048) -> np.ndarray:
