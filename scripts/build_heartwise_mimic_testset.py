@@ -415,49 +415,26 @@ def build_label_tables(merged: pd.DataFrame, patients_path: Path, hosp_dir: Path
     return final_ecg_df, patient_df
 
 
-def add_subgroup_columns(df: pd.DataFrame) -> pd.DataFrame:
-    out = df.copy()
-    out["sex_group"] = out["gender"].apply(lambda value: value if value in ("M", "F") else "Unknown")
-    ages = pd.to_numeric(out["age"], errors="coerce")
-
-    def age_group(age: float) -> str:
-        if pd.isna(age):
-            return "年龄未知"
-        if age < 65:
-            return "<65岁"
-        if age <= 75:
-            return "65~75岁"
-        return "≥75岁"
-
-    out["age_group"] = ages.apply(age_group)
-    return out
-
-
 def heartwise_eligible_ecgs(final_ecg_df: pd.DataFrame) -> pd.DataFrame:
+    """ECGs whose waveforms are exported.
+
+    This is the MIMIC-Pop acquisition rule: sinus rhythm, age at least 18, and
+    no AF at or before the ECG. The last available ECG is kept, and no minimum
+    follow-up is required. MIMIC-Prec applies its five-year follow-up rule later
+    in build_cohorts.py, on this same waveform set.
+    """
     df = final_ecg_df.copy()
     if df.empty:
         return df
     df["is_within_5_years_of_af"] = df["is_within_5_years_of_af"].fillna(0).astype(int)
     days_from_af = pd.to_numeric(df["days_from_af"], errors="coerce")
     age_at_ecg = pd.to_numeric(df["age_at_ecg"], errors="coerce")
-    days_from_latest = pd.to_numeric(df["days_from_latest"], errors="coerce")
     keep = (
         (df["sinus"] == 1)
         & ((days_from_af < 0) | days_from_af.isna())
         & (age_at_ecg >= 18)
-        & (days_from_latest > 0)
     )
     return df[keep].reset_index(drop=True)
-
-
-def patient_level_split(subject_ids: pd.Series, test_frac: float, seed: int) -> set[int]:
-    _, test_subjects, _ = mimic_three_way_patient_split(
-        subject_ids,
-        n_calibrate_patients=500,
-        test_frac=test_frac,
-        seed=seed,
-    )
-    return test_subjects
 
 
 def tta_file_name(row: pd.Series) -> str:
@@ -522,18 +499,14 @@ def write_tta_dataset(
         rows.append(
             {
                 "afib_5y": int(row_dict["is_within_5_years_of_af"]),
-                "afib_ecg_file_name": file_name,
                 "file_name": file_name,
-                "patient_name": str(row_dict["subject_id"]),
                 "gender": row_dict["sex"],
                 "age": row_dict["age_at_ecg"],
-                "location": "MIMIC-IV-ECG",
                 "subject_id": row_dict["subject_id"],
                 "study_id": row_dict["study_id"],
                 "ecg_time": row_dict["ecg_time_x"],
                 "days_from_af": row_dict["days_from_af"],
                 "days_from_latest": row_dict["days_from_latest"],
-                "aggregated_report": row_dict["aggregated_report"],
                 "cohort": (
                     "calibrate"
                     if int(row_dict["subject_id"]) in cal_subjects
@@ -546,7 +519,7 @@ def write_tta_dataset(
 
     report_df = pd.DataFrame(conversion_report)
     report_df.to_csv(tta_input_dir / "mimic_tta_signal_conversion_report.csv", index=False, encoding="utf-8-sig")
-    tta_df = add_subgroup_columns(pd.DataFrame(rows))
+    tta_df = pd.DataFrame(rows)
     if tta_df.empty:
         raise RuntimeError("All TTA signal conversions failed.")
 
@@ -561,19 +534,14 @@ def write_tta_dataset(
 
     test_columns = [
         "afib_5y",
-        "afib_ecg_file_name",
-        "patient_name",
+        "file_name",
         "gender",
         "age",
-        "location",
         "subject_id",
         "study_id",
         "ecg_time",
         "days_from_af",
         "days_from_latest",
-        "sex_group",
-        "age_group",
-        "aggregated_report",
     ]
     test_df[test_columns].to_csv(tta_input_dir / "tta_test.csv", index=False, encoding="utf-8")
     calibrate_df[test_columns].to_csv(tta_input_dir / "tta_calibrate.csv", index=False, encoding="utf-8")

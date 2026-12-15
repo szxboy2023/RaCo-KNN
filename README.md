@@ -102,10 +102,11 @@ python scripts/build_heartwise_mimic_testset.py \
   --mimic-ecg-dir data/mimic-iv-ecg/1.0 \
   --mimic-hosp-dir data/mimic-iv/hosp \
   --output-dir data/heartwise_mimic \
-  --tta-signals-dir originbase64_mimic
+  --tta-signals-dir originbase64_mimic \
+  --write-tta
 ```
 
-This writes `final_ecg_rows.csv` and one `.base64` file per ECG, lead order I, II, III, aVR, aVL, aVF, V1–V6, 2500 samples.
+This writes `final_ecg_rows.csv`. `--write-tta` is required for the `.base64` files; without it the script stops at the label table and npy conversion. One `.base64` file is written for each ECG that meets the MIMIC-Pop acquisition rule: sinus rhythm, age at least 18, and `days_from_af` missing or negative. The last available ECG is included, and no minimum follow-up is required. MIMIC-Prec applies its five-year rule later in `build_cohorts.py`. Lead order is I, II, III, aVR, aVL, aVF, V1–V6, 2500 samples.
 
 ### 2. Cohorts
 

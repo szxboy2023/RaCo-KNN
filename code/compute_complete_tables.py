@@ -233,7 +233,7 @@ def cluster_boot_diff_only(
     s0: np.ndarray,
     s1: np.ndarray,
     groups: np.ndarray,
-    n_boot: int = 500,
+    n_boot: int = 1000,
     seed: int = 0,
 ) -> dict:
     y = np.asarray(y, dtype=int)
@@ -347,8 +347,8 @@ def main() -> None:
             pl1 = d["p_raco_platt"].astype(float)
 
             auroc_res = fast_boot_auroc_pair(y, p0, p1, subj, n_boot=1000, seed=0)
-            auprc_res = cluster_boot_pair(y, p0, p1, subj, average_precision_score, n_boot=500, seed=1)
-            brier_res = cluster_boot_pair(y, pl0, pl1, subj, brier_score_loss, n_boot=500, seed=2)
+            auprc_res = cluster_boot_pair(y, p0, p1, subj, average_precision_score, n_boot=1000, seed=1)
+            brier_res = cluster_boot_pair(y, pl0, pl1, subj, brier_score_loss, n_boot=1000, seed=2)
             out["primary"][cohort][model] = {
                 "n_ecg": int(len(y)),
                 "n_patient": int(len(pd.unique(subj))),
