@@ -1,0 +1,8 @@
+numpy
+pandas
+scikit-learn
+matplotlib
+torch>=2.1
+huggingface_hub
+
+# ResNet-50: Python 3.9, tensorflow==2.13.0, tensorflow-addons

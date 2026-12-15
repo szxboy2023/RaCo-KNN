@@ -1,0 +1,194 @@
+# RaCo-KNN
+
+This note is the path from a PhysioNet MIMIC download to the MIMIC-Pop and MIMIC-Prec numbers. MH-MUSE is a local cohort and is not on PhysioNet. Commands are run from the repository root.
+
+Headline test-set AUROC, patient-cluster bootstrap, 1,000 draws, seed 0:
+
+| Cohort | Model | Baseline | RaCo-KNN |
+| --- | --- | ---: | ---: |
+| MIMIC-Pop | ResNet-50 | 0.700 | 0.709 |
+| MIMIC-Pop | EfficientNetV2 | 0.664 | 0.688 |
+| MIMIC-Prec | ResNet-50 | 0.719 | 0.737 |
+| MIMIC-Prec | EfficientNetV2 | 0.677 | 0.708 |
+
+A new build matches these values when it uses the same DeepECG study split, the same patient roles, and the saved specialist scores. A fresh patient split changes the test set, so the AUROC will move.
+
+## Environment
+
+Figures, tables, EfficientNetV2, and the SSL encoder:
+
+```bash
+pip install -r requirements.txt
+```
+
+`requirements.txt` pins the packages used to redraw the figures: pandas 3.0.3, scikit-learn 1.8.0, scipy 1.17.1, matplotlib, torch.
+
+ResNet-50 is a TensorFlow 2.13 checkpoint. Use a separate Python 3.9 environment:
+
+```bash
+pip install numpy==1.24.3 tensorflow==2.13.1 tensorflow-addons==0.21.0 \
+  grpcio==1.56.2 protobuf==4.23.4 typing-extensions==4.5.0 \
+  cryptography==41.0.7 cffi==1.15.1
+```
+
+Call that interpreter below as `python3.9`. It does not load on Python 3.12.
+
+## Data
+
+Credentialed PhysioNet downloads:
+
+- MIMIC-IV-ECG 1.0: https://physionet.org/content/mimic-iv-ecg/1.0/
+- MIMIC-IV 2.2 hospital tables: https://physionet.org/content/mimiciv/2.2/
+
+Put them under `data/` in this repository. `paths.py` function `default_paths` is the default:
+
+| Content | Path |
+| --- | --- |
+| ECG waveforms, `record_list.csv`, `machine_measurements.csv` | `data/mimic-iv-ecg/1.0` |
+| `patients.csv.gz`, `admissions.csv.gz`, `diagnoses_icd.csv.gz` | `data/mimic-iv/hosp` |
+| Label table written by the build script | `data/heartwise_mimic/data-tables/final_ecg_rows.csv` |
+| 2500 x 12 base64 signals | `originbase64_mimic/` |
+| Study split used by default | `data/mimic_split_DeepECG.csv` |
+
+`data/mimic_split_DeepECG.csv` is a random file with the same columns (`subject_id`, `study_id`, `split`, `passed_qc`). It is not the DeepECG author split. To reproduce the method in the paper, request the split from the DeepECG authors and replace `data/mimic_split_DeepECG.csv`. Studies labeled `train` stay out of the adaptation repository, the calibration set, and the test set.
+
+Published partitions, after the build below:
+
+| Cohort | Test / calibration / repository tables |
+| --- | --- |
+| MIMIC-Pop | `data/cohorts/mimic_pop/` |
+| MIMIC-Prec | `data/cohorts/mimic_prec/` |
+
+`*.csv`, `*.npz`, and `*.pt` are gitignored, so a fresh clone does not contain waveforms, weights, or the result tables.
+
+## Weights
+
+Both prediction checkpoints are public. They are not committed.
+
+ResNet-50, HeartWise ECG-AI-AF-MHI:
+
+https://huggingface.co/heartwise/ecgAI_AF_MHI
+
+```bash
+huggingface-cli download heartwise/ecgAI_AF_MHI \
+  --local-dir weights/heartwise_ecgAI_AF_MHI
+```
+
+Files used: `best_model.h5`, `config.json`. MIMIC waveforms use the `MIMIC` block in `config.json` (mean 7.1039143, std 196.01025).
+
+EfficientNetV2, DeepECG `efficientnetv2_afib_5y`:
+
+https://huggingface.co/heartwise/EfficientNetV2_AFIB_5y
+
+```bash
+huggingface-cli download heartwise/EfficientNetV2_AFIB_5y afib_5y.pt \
+  --local-dir weights/efficientnetv2_afib_5y
+```
+
+Load with `torch.jit.load`. MIMIC microvolt signals are divided by 1000 and then multiplied by `1/0.0048` before the forward pass.
+
+Neighbor search uses the DeepECG-SSL encoder, 768 dimensions after averaging over time:
+
+`weights/SSL_Pretrained_model/SSL_pretrained.pt`
+
+The loader is `fairseq_signals/`. This file is separate from the two Hugging Face prediction checkpoints. Baseline AUROC can be computed without it. RaCo-KNN cannot.
+
+## Usage
+
+### 1. Labels and waveforms
+
+```bash
+python scripts/build_heartwise_mimic_testset.py \
+  --mimic-ecg-dir data/mimic-iv-ecg/1.0 \
+  --mimic-hosp-dir data/mimic-iv/hosp \
+  --output-dir data/heartwise_mimic \
+  --tta-signals-dir originbase64_mimic
+```
+
+This writes `final_ecg_rows.csv` and one `.base64` file per ECG, lead order I, II, III, aVR, aVL, aVF, V1–V6, 2500 samples.
+
+### 2. Cohorts
+
+```bash
+python build_cohorts.py
+```
+
+This reads `data/heartwise_mimic/data-tables/final_ecg_rows.csv` and `data/mimic_split_DeepECG.csv`, then writes `data/cohorts/mimic_pop/` and `data/cohorts/mimic_prec/`. Each directory gets `tta_test.csv`, `tta_calibrate.csv`, and `tta_train_unlabeled.csv`. Patients are divided with seed 0: 1% calibration, 30% test, and the rest repository.
+
+The shipped split does not use MIMIC study ids, so the first run keeps every eligible ECG and only divides patients. To reproduce the paper, request the split from the DeepECG authors and replace `data/mimic_split_DeepECG.csv`. Train studies are then removed from both cohorts, including the Pop repository. Pop test and calibration keep only test-split studies. Pop repository keeps test-split studies from the remaining patients, plus eligible studies that are absent from the split file. Prec test, calibration, and repository keep only test-split studies. The paper's 90,475 and 22,708 also used one fixed patient assignment, so a new 1%/30% draw will not repeat those two counts.
+
+MIMIC-Pop keeps a sinus ECG from an adult when `days_from_af` is missing or negative. A negative `days_from_af` means the first AF record is after the ECG. The label `afib_5y` is 1 when that record falls within 1,825 days.
+
+MIMIC-Prec keeps the same positive rule, and keeps a negative ECG only when `days_from_af` is missing and `days_from_latest` is at least 1,825.
+
+### Private records
+
+One label table is enough. Use the same columns as `final_ecg_rows.csv`:
+
+| Column | Meaning |
+| --- | --- |
+| `subject_id` | Patient id |
+| `study_id` | ECG id, joined to the split file |
+| `file_name` | File name in the signal directory |
+| `age` | Age in years |
+| `sex` | `M`, `F`, or `Unknown` |
+| `sinus` | 1 if the ECG is sinus; omit the column if every row is sinus |
+| `days_from_af` | Negative if the first AF is after the ECG; blank if no AF |
+| `days_from_latest` | Days from this ECG to the last follow-up |
+
+Store one ECG per file in `originbase64_mimic/`, or pass another directory. Each file is base64 text of a float32 array with shape `(2500, 12)`, lead order I, II, III, aVR, aVL, aVF, V1–V6. `file_name` must match the file. A private cohort can omit the split file's real ids; unlisted studies are not treated as train. To keep a study out of test and calibration, put it in the split with `split=train`.
+
+### 3. Before and after adaptation
+
+Write baseline probabilities in cohort order to `heartwise_test_pred.csv` or `jit_test_pred.csv`, with a `pred` column. After neighbor fusion, write `heartwise_raco_test_pred.csv` the same way.
+
+```bash
+python cohort_metrics.py --cohort-dir data/cohorts/mimic_pop
+python cohort_metrics.py --cohort-dir data/cohorts/mimic_prec \
+  --baseline data/cohorts/mimic_prec/jit_test_pred.csv \
+  --adapted data/cohorts/mimic_prec/jit_raco_test_pred.csv
+```
+
+ResNet-50, from the Python 3.9 environment:
+
+```bash
+python3.9 scripts/predict_heartwise_base64.py \
+  --csv data/cohorts/mimic_pop/tta_test.csv \
+  --signals-dir originbase64_mimic \
+  --output-csv data/cohorts/mimic_pop/heartwise_test_pred.csv \
+  --dataset MIMIC \
+  --weights-dir weights/heartwise_ecgAI_AF_MHI
+```
+
+Repeat for the calibration file and for MIMIC-Prec. `--dataset MIMIC` applies the MIMIC z-score. The base64 files are already in model lead order, so do not pass `--raw-mimic-order`.
+
+SSL embeddings for neighbor search are `train.npy` and `test.npy` in the same cohort directory. They come from `weights/SSL_Pretrained_model/SSL_pretrained.pt`.
+
+### 4. Tables and figures
+
+Saved scores for the six cohort–model pairs go in `result/score_cache/`. With those files present, tables and figures are written to `result/`:
+
+```bash
+python code/figures/make_figures.py
+python code/figures/make_tsne_figure.py
+python code/compute_complete_tables.py
+```
+
+`compute_complete_tables.py` writes `result/complete_metrics_and_tables.json`. Figure scripts write into `result/`. Death dates are read from `data/mimic-iv/hosp`. MH-MUSE embeddings, when you have them, go in `data/cohorts/mh_muse/`.
+
+### 5. Ten MIMIC traces
+
+After `originbase64_mimic/` and `inputs_mimic/tta_test.csv` exist:
+
+```bash
+python prepare_mimic_samples.py
+python predict_samples.py
+python3.9 predict_samples.py --skip-efficientnet
+```
+
+`prepare_mimic_samples.py` copies the first five negatives and the first five positives into `examples/mimic_samples/sample_01.base64` through `sample_10.base64`. Scores are written to `examples/predictions.csv`. These ten files are a smoke test, not the test-set AUROC.
+
+## Thanks
+
+- [MIMIC-IV](https://physionet.org/content/mimiciv/2.2/) and [MIMIC-IV-ECG](https://physionet.org/content/mimic-iv-ecg/1.0/) for the waveforms and hospital tables.
+- [DeepECG_Docker](https://github.com/HeartWise-AI/DeepECG_Docker) and [DeepECG-SSL-finetune](https://github.com/HeartWise-AI/DeepECG-SSL-finetune) for the EfficientNetV2 checkpoint and the SSL encoder.
