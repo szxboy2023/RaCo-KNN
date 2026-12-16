@@ -173,15 +173,35 @@ python3.9 scripts/predict_heartwise_base64.py \
   --weights-dir weights/heartwise_ecgAI_AF_MHI
 ```
 
-Repeat for the calibration file and for MIMIC-Prec. `--dataset MIMIC` applies the MIMIC z-score. The base64 files are already in model lead order, so do not pass `--raw-mimic-order`.
+Repeat for the calibration file, the repository file, and MIMIC-Prec. `--dataset MIMIC` applies the MIMIC z-score. The base64 files are already in model lead order, so do not pass `--raw-mimic-order`. Name the repository output `heartwise_train_pred.csv`.
 
-SSL embeddings for neighbor search are `train.npy` and `test.npy` in the same cohort directory. They come from `weights/SSL_Pretrained_model/SSL_pretrained.pt`.
+EfficientNetV2, from the Python 3.12 environment:
+
+```bash
+python scripts/predict_efficientnet_base64.py \
+  --csv data/cohorts/mimic_pop/tta_test.csv \
+  --signals-dir originbase64_mimic \
+  --output-csv data/cohorts/mimic_pop/jit_test_pred.csv \
+  --weights weights/efficientnetv2_afib_5y/afib_5y.pt
+```
+
+Repeat for `tta_calibrate.csv` (`jit_calibrate_pred.csv`) and `tta_train_unlabeled.csv` (`jit_train_pred.csv`), then for MIMIC-Prec. Stored microvolt values are divided by 1000 and multiplied by `1/0.0048`. This scale is not applied to the SSL encoder.
+
+SSL embeddings use the stored base64 array directly, transposed to `(12, 2500)`. Place the DeepECG-SSL checkout at `fairseq_signals/` and the checkpoint at `weights/SSL_Pretrained_model/SSL_pretrained.pt`.
+
+```bash
+python code/extract_ssl.py --cohort-dir data/cohorts/mimic_pop
+python code/extract_ssl.py --cohort-dir data/cohorts/mimic_prec
+```
+
+Each command writes `train.npy`, `test.npy`, and `calibrate.npy` into that cohort directory. `code/run_holdout_racoknn.py` reads `calibrate.npy` with the calibration specialist scores. Without it, fusion on the calibration set cannot be fit.
 
 ### 4. Tables and figures
 
-Saved scores for the six cohort–model pairs go in `result/score_cache/`. With those files present, tables and figures are written to `result/`:
+`code/build_score_cache.py` reads the cohort tables, the three prediction files for each model, and the three embedding files. It writes `result/score_cache/MIMIC-Pop_ResNet-50.npz` and the other three MIMIC pairs. MH-MUSE cache files, when you have them, use the same keys and the names `MH-MUSE_ResNet-50.npz` and `MH-MUSE_EfficientNetV2.npz`.
 
 ```bash
+python code/build_score_cache.py
 python code/figures/make_figures.py
 python code/figures/make_tsne_figure.py
 python code/compute_complete_tables.py

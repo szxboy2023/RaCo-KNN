@@ -6,6 +6,7 @@ scipy==1.17.1
 matplotlib==3.10.5
 torch==2.8.0
 tqdm==4.66.2
+wfdb==4.1.2
 
 # Checkpoint download only. Not imported by the figure or metric scripts.
 huggingface_hub

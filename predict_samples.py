@@ -13,13 +13,12 @@ from pathlib import Path
 import numpy as np
 
 RELEASE = Path(__file__).resolve().parent
-REPO = RELEASE.parent
-if str(REPO) not in sys.path:
-    sys.path.insert(0, str(REPO))
+if str(RELEASE) not in sys.path:
+    sys.path.insert(0, str(RELEASE))
 
 DEFAULT_SAMPLES = RELEASE / "examples" / "mimic_samples"
-DEFAULT_JIT = REPO / "weights" / "efficientnetv2_afib_5y" / "afib_5y.pt"
-DEFAULT_HEARTWISE = REPO / "weights" / "heartwise_ecgAI_AF_MHI"
+DEFAULT_JIT = RELEASE / "weights" / "efficientnetv2_afib_5y" / "afib_5y.pt"
+DEFAULT_HEARTWISE = RELEASE / "weights" / "heartwise_ecgAI_AF_MHI"
 HF_JIT_REPO = "heartwise/EfficientNetV2_AFIB_5y"
 HF_RESNET_REPO = "heartwise/ecgAI_AF_MHI"
 
