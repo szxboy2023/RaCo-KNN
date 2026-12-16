@@ -24,7 +24,6 @@ ROOT = Path(__file__).resolve().parents[1]
 import sys
 
 sys.path.insert(0, str(ROOT))
-from scripts.tta_split_utils import mimic_three_way_patient_split
 
 
 ECG_FEATURES = [
@@ -94,19 +93,6 @@ def parse_args() -> argparse.Namespace:
         default=ROOT / "originbase64_mimic",
         help="Directory for run_tta_pipeline-compatible .base64 ECG signals.",
     )
-    parser.add_argument(
-        "--tta-test-frac",
-        type=float,
-        default=0.5,
-        help="Patient-level fraction of non-calibration patients assigned to labeled tta_test.csv.",
-    )
-    parser.add_argument(
-        "--tta-calibrate-patients",
-        type=int,
-        default=500,
-        help="Number of patients reserved for labeled tta_calibrate.csv.",
-    )
-    parser.add_argument("--seed", type=int, default=0, help="Random seed for patient-level TTA split.")
     parser.add_argument("--limit", type=int, default=None, help="Optional smoke-test limit on ECG rows.")
     parser.add_argument("--overwrite", action="store_true", help="Regenerate existing npy files.")
     parser.add_argument("--skip-waveforms", action="store_true", help="Do not convert WFDB waveform files to npy.")
@@ -446,10 +432,7 @@ def write_tta_dataset(
     mimic_ecg_dir: Path,
     tta_input_dir: Path,
     tta_signals_dir: Path,
-    test_frac: float,
-    seed: int,
     overwrite: bool,
-    n_calibrate_patients: int = 500,
 ) -> None:
     if eligible_df.empty:
         raise RuntimeError("No HeartWise-eligible sinus ECGs available for TTA export.")
@@ -457,12 +440,6 @@ def write_tta_dataset(
     tta_input_dir.mkdir(parents=True, exist_ok=True)
     tta_signals_dir.mkdir(parents=True, exist_ok=True)
 
-    cal_subjects, test_subjects, adapt_subjects = mimic_three_way_patient_split(
-        eligible_df["subject_id"],
-        n_calibrate_patients=n_calibrate_patients,
-        test_frac=test_frac,
-        seed=seed,
-    )
     rows = []
     conversion_report = []
 
@@ -507,13 +484,6 @@ def write_tta_dataset(
                 "ecg_time": row_dict["ecg_time_x"],
                 "days_from_af": row_dict["days_from_af"],
                 "days_from_latest": row_dict["days_from_latest"],
-                "cohort": (
-                    "calibrate"
-                    if int(row_dict["subject_id"]) in cal_subjects
-                    else "test"
-                    if int(row_dict["subject_id"]) in test_subjects
-                    else "adapt_unlabeled"
-                ),
             }
         )
 
@@ -522,60 +492,8 @@ def write_tta_dataset(
     tta_df = pd.DataFrame(rows)
     if tta_df.empty:
         raise RuntimeError("All TTA signal conversions failed.")
-
-    test_df = tta_df[tta_df["cohort"] == "test"].copy()
-    calibrate_df = tta_df[tta_df["cohort"] == "calibrate"].copy()
-    adapt_df = tta_df[tta_df["cohort"] == "adapt_unlabeled"].copy()
-    if test_df.empty or calibrate_df.empty or adapt_df.empty:
-        raise RuntimeError(
-            f"TTA split failed: test rows={len(test_df)}, calibrate rows={len(calibrate_df)}, "
-            f"adapt rows={len(adapt_df)}. Adjust --tta-calibrate-patients or --tta-test-frac."
-        )
-
-    test_columns = [
-        "afib_5y",
-        "file_name",
-        "gender",
-        "age",
-        "subject_id",
-        "study_id",
-        "ecg_time",
-        "days_from_af",
-        "days_from_latest",
-    ]
-    test_df[test_columns].to_csv(tta_input_dir / "tta_test.csv", index=False, encoding="utf-8")
-    calibrate_df[test_columns].to_csv(tta_input_dir / "tta_calibrate.csv", index=False, encoding="utf-8")
-    adapt_df[["file_name"]].to_csv(tta_input_dir / "tta_train_unlabeled.csv", index=False, encoding="utf-8")
-    adapt_df.to_csv(tta_input_dir / "tta_adapt_meta.csv", index=False, encoding="utf-8-sig")
     tta_df.to_csv(tta_input_dir / "mimic_tta_manifest.csv", index=False, encoding="utf-8-sig")
-
-    flow = pd.DataFrame(
-        [
-            {"step": "01_heartwise_eligible", "cohort": "all", "n_ecg": len(tta_df), "n_patients": tta_df["subject_id"].nunique()},
-            {
-                "step": "02_tta_calibrate",
-                "cohort": "calibrate",
-                "n_ecg": len(calibrate_df),
-                "n_patients": calibrate_df["subject_id"].nunique(),
-            },
-            {"step": "03_tta_test", "cohort": "test", "n_ecg": len(test_df), "n_patients": test_df["subject_id"].nunique()},
-            {
-                "step": "04_tta_adapt_unlabeled",
-                "cohort": "adapt_unlabeled",
-                "n_ecg": len(adapt_df),
-                "n_patients": adapt_df["subject_id"].nunique(),
-            },
-        ]
-    )
-    flow.to_csv(tta_input_dir / "tta_mimic_split_summary.csv", index=False, encoding="utf-8-sig")
-
-    logging.info(
-        "TTA export complete: calibrate=%s rows, test=%s rows, adapt=%s rows, signals=%s",
-        len(calibrate_df),
-        len(test_df),
-        len(adapt_df),
-        tta_signals_dir,
-    )
+    logging.info("Waveform export complete: %s rows, signals=%s", len(tta_df), tta_signals_dir)
 
 
 def main() -> None:
@@ -656,10 +574,7 @@ def main() -> None:
             mimic_ecg_dir,
             args.tta_input_dir.resolve(),
             args.tta_signals_dir.resolve(),
-            args.tta_test_frac,
-            args.seed,
             args.overwrite,
-            n_calibrate_patients=args.tta_calibrate_patients,
         )
 
     logging.info("Done. ECG file list: %s", output_dir / "ecg_files_mimic.txt")

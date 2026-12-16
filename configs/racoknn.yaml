@@ -33,7 +33,7 @@ uncertainty:
 
 cohort:
   seed: 0
-  calibration_fraction: 0.01
-  test_fraction: 0.30
+  n_calibrate_patients: 500
+  test_fraction: 0.5
   min_age_years: 18
   outcome_window_days: 1825

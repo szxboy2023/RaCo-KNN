@@ -35,7 +35,7 @@ Call that interpreter below as `python3.9`.
 
 ## Configuration
 
-`configs/racoknn.yaml` holds the settings used for the reported analyses: neighbor count, fusion scales, the P99 reliability map, covariance shrinkage, patient-cluster bootstrap count and seeds, and the cohort age, outcome window, and patient fractions. `build_cohorts.py`, `code/run_holdout_racoknn.py`, `code/compute_complete_tables.py`, and `code/figures/make_figures.py` read that file. Result tables written as JSON stay out of git; this YAML file does not.
+`configs/racoknn.yaml` holds the settings used for the reported analyses: neighbor count, fusion scales, the P99 reliability map, covariance shrinkage, patient-cluster bootstrap count and seeds, and the cohort age, outcome window, and patient-role draw. `build_cohorts.py`, `code/run_holdout_racoknn.py`, `code/compute_complete_tables.py`, and `code/figures/make_figures.py` read that file. Result tables written as JSON stay out of git; this YAML file does not.
 
 ## Data
 
@@ -54,7 +54,15 @@ Put them under `data/` in this repository. `paths.py` function `default_paths` i
 | 2500 x 12 base64 signals | `originbase64_mimic/` |
 | Study split used by default | `data/mimic_split_DeepECG.csv` |
 
-`data/mimic_split_DeepECG.csv` is a random file with the same columns (`subject_id`, `study_id`, `split`, `passed_qc`). It is not the DeepECG author split. To reproduce the method in the paper, request the split from the DeepECG authors and replace `data/mimic_split_DeepECG.csv`. Studies labeled `train` stay out of the adaptation repository, the calibration set, and the test set.
+`data/mimic_split_DeepECG.csv` has columns `subject_id`, `study_id`, `split`, and `passed_qc`. After the MIMIC-IV-ECG record list is on disk, build a split whose ids match those studies:
+
+```bash
+python scripts/make_placeholder_split.py \
+  --record-list data/mimic-iv-ecg/1.0/record_list.csv \
+  --output data/mimic_split_DeepECG.csv
+```
+
+`subject_id` and `study_id` are copied from `record_list.csv`. Each patient is assigned `train` or `test` with seed 0 and equal probability, and every study of that patient gets the same label. `passed_qc` is 1. This is not the DeepECG author split. Studies labeled `train` stay out of the adaptation repository, the calibration set, and the test set. To reproduce the paper, request the author split and replace this file.
 
 Published partitions, after the build below:
 
@@ -110,7 +118,7 @@ python scripts/build_heartwise_mimic_testset.py \
   --write-tta
 ```
 
-This writes `final_ecg_rows.csv`. `--write-tta` is required for the `.base64` files; without it the script stops at the label table and npy conversion. One `.base64` file is written for each ECG that meets the MIMIC-Pop acquisition rule: sinus rhythm, age at least 18, and `days_from_af` missing or negative. The last available ECG is included, and no minimum follow-up is required. MIMIC-Prec applies its five-year rule later in `build_cohorts.py`. Lead order is I, II, III, aVR, aVL, aVF, V1–V6, 2500 samples.
+This writes `final_ecg_rows.csv`. `--write-tta` is required for the `.base64` files; without it the script stops at the label table and npy conversion. It does not assign patients to test, calibration, or the repository. One `.base64` file is written for each ECG that meets the MIMIC-Pop acquisition rule: sinus rhythm, age at least 18, and `days_from_af` missing or negative. The last available ECG is included, and no minimum follow-up is required. MIMIC-Prec applies its five-year rule later in `build_cohorts.py`. Lead order is I, II, III, aVR, aVL, aVF, V1–V6, 2500 samples.
 
 ### 2. Cohorts
 
@@ -118,9 +126,9 @@ This writes `final_ecg_rows.csv`. `--write-tta` is required for the `.base64` fi
 python build_cohorts.py
 ```
 
-This reads `data/heartwise_mimic/data-tables/final_ecg_rows.csv` and `data/mimic_split_DeepECG.csv`, then writes `data/cohorts/mimic_pop/` and `data/cohorts/mimic_prec/`. Each directory gets `tta_test.csv`, `tta_calibrate.csv`, and `tta_train_unlabeled.csv`. Patients are divided with seed 0: 1% calibration, 30% test, and the rest repository.
+This reads `data/heartwise_mimic/data-tables/final_ecg_rows.csv` and `data/mimic_split_DeepECG.csv`, then writes `data/cohorts/mimic_pop/` and `data/cohorts/mimic_prec/`. Each directory gets `tta_test.csv`, `tta_calibrate.csv`, and `tta_train_unlabeled.csv`.
 
-The shipped split does not use MIMIC study ids, so the first run keeps every eligible ECG and only divides patients. To reproduce the paper, request the split from the DeepECG authors and replace `data/mimic_split_DeepECG.csv`. Train studies are then removed from both cohorts, including the Pop repository. Pop test and calibration keep only test-split studies. Pop repository keeps test-split studies from the remaining patients, plus eligible studies that are absent from the split file. Prec test, calibration, and repository keep only test-split studies. The paper's 90,475 and 22,708 also used one fixed patient assignment, so a new 1%/30% draw will not repeat those two counts.
+Patient roles are assigned once on each cohort's eligible patients, before the DeepECG file is applied. Unique patient ids are sorted, shuffled with seed 0, and the first 500 become calibration. Half of the remaining patients become test and half become the repository. Pop and Prec draw separately. The split file does not draw patients again. Train studies are removed and each ECG keeps its patient role. Pop test and calibration then keep only test-split studies; a test or calibration patient's other studies are dropped rather than moved into the repository. The Pop repository keeps the remaining patients' non-train studies, including studies absent from the split file. Prec test, calibration, and repository keep only test-split studies, so the calibration count can fall below 500. To reproduce the paper, replace the pseudo split with the file from the DeepECG authors. The published 90,475 and 22,708 also depend on the label table and waveforms used for that run.
 
 MIMIC-Pop keeps a sinus ECG from an adult when `days_from_af` is missing or negative. A negative `days_from_af` means the first AF record is after the ECG. The label `afib_5y` is 1 when that record falls within 1,825 days.
 
@@ -183,7 +191,7 @@ python code/compute_complete_tables.py
 
 ### 5. Ten MIMIC traces
 
-After `originbase64_mimic/` and `inputs_mimic/tta_test.csv` exist:
+After `originbase64_mimic/` and `data/cohorts/mimic_pop/tta_test.csv` exist:
 
 ```bash
 python prepare_mimic_samples.py

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Build MIMIC-Pop and MIMIC-Prec from a label table and a study split.
 
-The default split is data/mimic_split_DeepECG.csv. If its study ids do not
-appear in the label table, every study is left unassigned and patients are
-divided at random. If the author split is used instead, train studies are
-removed and test or calibration rows must belong to the test split.
+Patient roles are assigned once, before the DeepECG split is applied: 500
+patients for calibration, then half of the remainder for test and half for
+the repository. Seed 0. Pop and Prec each draw on their own eligible
+patients. When the split file matches study ids, train studies are removed
+and the original patient roles are kept. They are not drawn again.
 """
 
 from __future__ import annotations
@@ -14,12 +15,13 @@ import sys
 import zipfile
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "code"))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "scripts"))
 from paths import default_paths
 from racoknn_config import load_config
+from tta_split_utils import mimic_three_way_patient_split
 
 LABEL_COLUMNS = [
     "subject_id",
@@ -76,20 +78,16 @@ def attach_split(labels: pd.DataFrame, split: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def patient_roles(subject_ids: pd.Series, seed: int, cal_frac: float, test_frac: float) -> dict[int, str]:
-    patients = np.array(sorted(set(subject_ids.astype("int64"))), dtype=np.int64)
-    rng = np.random.default_rng(seed)
-    rng.shuffle(patients)
-    n = len(patients)
-    n_cal = min(n, max(1, int(round(n * cal_frac)))) if n else 0
-    n_test = min(n - n_cal, max(1, int(round(n * test_frac)))) if n > n_cal else 0
-    roles = {}
-    for subject in patients[:n_cal]:
-        roles[int(subject)] = "calibrate"
-    for subject in patients[n_cal : n_cal + n_test]:
-        roles[int(subject)] = "test"
-    for subject in patients[n_cal + n_test :]:
-        roles[int(subject)] = "adapt"
+def patient_roles(subject_ids: pd.Series, seed: int, n_calibrate_patients: int, test_frac: float) -> dict[int, str]:
+    calibrate, test, adapt = mimic_three_way_patient_split(
+        subject_ids,
+        n_calibrate_patients=n_calibrate_patients,
+        test_frac=test_frac,
+        seed=seed,
+    )
+    roles = {int(subject): "calibrate" for subject in calibrate}
+    roles.update({int(subject): "test" for subject in test})
+    roles.update({int(subject): "adapt" for subject in adapt})
     return roles
 
 
@@ -98,34 +96,37 @@ def _positive(days_from_af: pd.Series, window_days: int) -> pd.Series:
     return days_from_af.notna() & days_from_af.ge(-window_days) & days_from_af.lt(0)
 
 
-def select_pop(df: pd.DataFrame, split_applies: bool, min_age: int, window_days: int) -> pd.DataFrame:
+def select_pop(df: pd.DataFrame, min_age: int, window_days: int) -> pd.DataFrame:
     keep = df["sinus"].eq(1) & df["age"].ge(min_age) & (df["days_from_af"].isna() | df["days_from_af"].lt(0))
-    if split_applies:
-        keep = keep & df["split"].ne("train")
     out = df.loc[keep].copy()
     out["afib_5y"] = _positive(out["days_from_af"], window_days).astype("int64")
     return out
 
 
-def select_prec(df: pd.DataFrame, split_applies: bool, min_age: int, window_days: int) -> pd.DataFrame:
+def select_prec(df: pd.DataFrame, min_age: int, window_days: int) -> pd.DataFrame:
     pos = _positive(df["days_from_af"], window_days)
     neg = df["days_from_af"].isna() & df["days_from_latest"].ge(window_days)
     keep = df["sinus"].eq(1) & df["age"].ge(min_age) & (pos | neg)
-    if split_applies:
-        keep = keep & df["split"].eq("test")
     out = df.loc[keep].copy()
     out["afib_5y"] = pos.loc[out.index].astype("int64")
     return out
 
 
-def assign_roles(df: pd.DataFrame, seed: int, cal_frac: float, test_frac: float, test_split_only: bool) -> pd.DataFrame:
-    roles = patient_roles(df["subject_id"], seed, cal_frac, test_frac)
+def assign_roles(df: pd.DataFrame, seed: int, n_calibrate_patients: int, test_frac: float) -> pd.DataFrame:
+    roles = patient_roles(df["subject_id"], seed, n_calibrate_patients, test_frac)
     out = df.copy()
     out["role"] = out["subject_id"].astype("int64").map(roles)
-    if test_split_only:
-        blocked = out["role"].isin(["test", "calibrate"]) & out["split"].ne("test")
-        out = out.loc[~blocked].copy()
     return out
+
+
+def apply_author_split(df: pd.DataFrame, cohort: str, split_applies: bool) -> pd.DataFrame:
+    if not split_applies:
+        return df
+    kept = df.loc[df["split"].ne("train")].copy()
+    if cohort == "mimic_prec":
+        return kept.loc[kept["split"].eq("test")].copy()
+    locked = kept["role"].isin(["test", "calibrate"])
+    return kept.loc[~locked | kept["split"].eq("test")].copy()
 
 
 def write_cohort(df: pd.DataFrame, dest: Path) -> dict:
@@ -151,18 +152,22 @@ def write_cohort(df: pd.DataFrame, dest: Path) -> dict:
     return summary
 
 
-def build(labels: pd.DataFrame, split: pd.DataFrame, pop_dir: Path, prec_dir: Path, seed: int, cal_frac: float, test_frac: float, counts_only: bool) -> None:
+def build(labels: pd.DataFrame, split: pd.DataFrame, pop_dir: Path, prec_dir: Path, seed: int, n_calibrate_patients: int, test_frac: float, counts_only: bool) -> None:
     split_applies = bool(labels["study_id"].isin(set(split["study_id"])).any())
     labeled = attach_split(labels, split)
     rules = load_config()["cohort"]
     min_age = int(rules["min_age_years"])
     window_days = int(rules["outcome_window_days"])
     print(f"split_applies={split_applies}")
-    for cohort, selected, restrict in (
-        ("mimic_pop", select_pop(labeled, split_applies, min_age, window_days), split_applies),
-        ("mimic_prec", select_prec(labeled, split_applies, min_age, window_days), split_applies),
+    for cohort, selected in (
+        ("mimic_pop", select_pop(labeled, min_age, window_days)),
+        ("mimic_prec", select_prec(labeled, min_age, window_days)),
     ):
-        assigned = assign_roles(selected, seed, cal_frac, test_frac, test_split_only=restrict)
+        assigned = apply_author_split(
+            assign_roles(selected, seed, n_calibrate_patients, test_frac),
+            cohort,
+            split_applies,
+        )
         dest = pop_dir if cohort == "mimic_pop" else prec_dir
         if counts_only:
             for role in ("test", "calibrate", "adapt"):
@@ -182,7 +187,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--prec-dir", type=Path, default=defaults["mimic_prec"])
     rules = load_config()["cohort"]
     parser.add_argument("--seed", type=int, default=int(rules["seed"]))
-    parser.add_argument("--cal-frac", type=float, default=float(rules["calibration_fraction"]))
+    parser.add_argument("--calibrate-patients", type=int, default=int(rules["n_calibrate_patients"]))
     parser.add_argument("--test-frac", type=float, default=float(rules["test_fraction"]))
     parser.add_argument("--counts-only", action="store_true")
     return parser.parse_args()
@@ -196,7 +201,7 @@ def main() -> None:
         args.pop_dir,
         args.prec_dir,
         args.seed,
-        args.cal_frac,
+        args.calibrate_patients,
         args.test_frac,
         args.counts_only,
     )

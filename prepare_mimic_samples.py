@@ -8,9 +8,8 @@ import shutil
 from pathlib import Path
 
 RELEASE = Path(__file__).resolve().parent
-REPO = RELEASE.parent
-TEST_CSV = REPO / "inputs_mimic" / "tta_test.csv"
-SIGNAL_DIR = REPO / "originbase64_mimic"
+TEST_CSV = RELEASE / "data" / "cohorts" / "mimic_pop" / "tta_test.csv"
+SIGNAL_DIR = RELEASE / "originbase64_mimic"
 OUT_DIR = RELEASE / "examples" / "mimic_samples"
 MANIFEST = RELEASE / "examples" / "sample_manifest.csv"
 PER_CLASS = 5
