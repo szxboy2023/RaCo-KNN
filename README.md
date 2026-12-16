@@ -99,11 +99,22 @@ huggingface-cli download heartwise/EfficientNetV2_AFIB_5y afib_5y.pt \
 
 Load with `torch.jit.load`. MIMIC microvolt signals are divided by 1000 and then multiplied by `1/0.0048` before the forward pass.
 
-Neighbor search uses the DeepECG-SSL encoder, 768 dimensions after averaging over time:
+Neighbor search uses the DeepECG-SSL encoder, 768 dimensions after averaging over time. The encoder code is not part of RaCo-KNN. `fairseq_signals/` is the signal fork of Facebook fairseq, published separately as [fairseq-signals](https://github.com/Jwoo5/fairseq-signals) (MIT). DeepECG-SSL loads its checkpoint through that package. Baseline AUROC can be computed without it. RaCo-KNN cannot.
 
-`weights/SSL_Pretrained_model/SSL_pretrained.pt`
+`code/extract_ssl.py` imports `fairseq_signals/utils/checkpoint_utils.py` from the repository root, so the package directory itself must be named `fairseq_signals/` there:
 
-The loader is `fairseq_signals/`. This file is separate from the two Hugging Face prediction checkpoints. Baseline AUROC can be computed without it. RaCo-KNN cannot.
+```bash
+git clone https://github.com/Jwoo5/fairseq-signals.git
+cp -a fairseq-signals/fairseq_signals fairseq_signals
+pip install -e fairseq-signals
+```
+
+The checkpoint is a separate file, `SSL_pretrained.pt`, from the HeartWise release used in the paper (`heartwise/SSL_Pretrained_model`, commit 056b314, 27 January 2025):
+
+```bash
+huggingface-cli download heartwise/SSL_Pretrained_model SSL_pretrained.pt \
+  --local-dir weights/SSL_Pretrained_model
+```
 
 ## Usage
 
@@ -187,7 +198,7 @@ python scripts/predict_efficientnet_base64.py \
 
 Repeat for `tta_calibrate.csv` (`jit_calibrate_pred.csv`) and `tta_train_unlabeled.csv` (`jit_train_pred.csv`), then for MIMIC-Prec. Stored microvolt values are divided by 1000 and multiplied by `1/0.0048`. This scale is not applied to the SSL encoder.
 
-SSL embeddings use the stored base64 array directly, transposed to `(12, 2500)`. Place the DeepECG-SSL checkout at `fairseq_signals/` and the checkpoint at `weights/SSL_Pretrained_model/SSL_pretrained.pt`.
+SSL embeddings use the stored base64 array directly, transposed to `(12, 2500)`. This step needs the `fairseq_signals/` checkout and `weights/SSL_Pretrained_model/SSL_pretrained.pt` from the Weights section. No extra gain is applied.
 
 ```bash
 python code/extract_ssl.py --cohort-dir data/cohorts/mimic_pop
@@ -224,4 +235,5 @@ python3.9 predict_samples.py --skip-efficientnet
 ## Thanks
 
 - [MIMIC-IV](https://physionet.org/content/mimiciv/2.2/) and [MIMIC-IV-ECG](https://physionet.org/content/mimic-iv-ecg/1.0/) for the waveforms and hospital tables.
-- [DeepECG_Docker](https://github.com/HeartWise-AI/DeepECG_Docker) and [DeepECG-SSL-finetune](https://github.com/HeartWise-AI/DeepECG-SSL-finetune) for the EfficientNetV2 checkpoint and the SSL encoder.
+- [DeepECG_Docker](https://github.com/HeartWise-AI/DeepECG_Docker) and [DeepECG-SSL-finetune](https://github.com/HeartWise-AI/DeepECG-SSL-finetune) for the EfficientNetV2 checkpoint and the DeepECG-SSL encoder.
+- [fairseq-signals](https://github.com/Jwoo5/fairseq-signals) for the `fairseq_signals/` package that loads that encoder.
