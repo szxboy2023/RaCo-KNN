@@ -236,4 +236,3 @@ python3.9 predict_samples.py --skip-efficientnet
 
 - [MIMIC-IV](https://physionet.org/content/mimiciv/2.2/) and [MIMIC-IV-ECG](https://physionet.org/content/mimic-iv-ecg/1.0/) for the waveforms and hospital tables.
 - [DeepECG_Docker](https://github.com/HeartWise-AI/DeepECG_Docker) and [DeepECG-SSL-finetune](https://github.com/HeartWise-AI/DeepECG-SSL-finetune) for the EfficientNetV2 checkpoint and the DeepECG-SSL encoder.
-- [fairseq-signals](https://github.com/Jwoo5/fairseq-signals) for the `fairseq_signals/` package that loads that encoder.
