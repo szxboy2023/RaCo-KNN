@@ -277,7 +277,7 @@ def figure1() -> None:
     # Exclusion box for MIMIC
     _draw_box(
         ax_a, 0.34, 0.555, 0.275, 0.195,
-        "Excluded before evaluation:\n• DeepECG-SSL pretraining split\n  (254,778 ECGs; 64,231 patients)\n• Non-sinus rhythm, age <18 y,\n  prior/index AF, or unreadable trace",
+        "Excluded before evaluation:\n• DeepECG-SSL pretraining split\n  (254,778 ECGs; 64,231 patients)\n• Non-sinus rhythm, age <18 y,\n  prior AF, or unreadable trace",
         fc="#FFF7ED", ec="#C2410C", lw=1.0, fontsize=8.5, bold_first=True, align="left",
     )
     _arrow(ax_a, 0.31, 0.755, 0.34, 0.655, color="#C2410C", lw=1.0)

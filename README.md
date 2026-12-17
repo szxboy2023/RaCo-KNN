@@ -218,7 +218,26 @@ python code/figures/make_tsne_figure.py
 python code/compute_complete_tables.py
 ```
 
-`compute_complete_tables.py` writes `result/complete_metrics_and_tables.json`. Figure scripts write into `result/`. Death dates are read from `data/mimic-iv/hosp`. MH-MUSE embeddings, when you have them, go in `data/cohorts/mh_muse/`.
+`compute_complete_tables.py` writes `result/complete_metrics_and_tables.json`. It skips a cohort whose score cache or embeddings are absent, so a MIMIC-only run does not require MH-MUSE. Figure scripts write into `result/`. Death dates are read from `data/mimic-iv/hosp`. MH-MUSE embeddings, when you have them, go in `data/cohorts/mh_muse/`.
+
+`code/reported_analyses.py` is the entry point for the other reported analyses. Point `--cohort-dir` at `data/cohorts/mimic_pop` or `mimic_prec`, and `--prefix` at `heartwise` or `jit`. A new public split will not match the manuscript counts.
+
+```bash
+python code/reported_analyses.py --cohort-dir data/cohorts/mimic_pop --prefix heartwise ablation
+python code/reported_analyses.py --cohort-dir data/cohorts/mimic_pop --prefix heartwise controls --other-cohort data/cohorts/mh_muse
+python code/reported_analyses.py --cohort-dir data/cohorts/mimic_pop --prefix heartwise comparators
+python code/reported_analyses.py --cohort-dir data/cohorts/mimic_pop --prefix heartwise repository --positives 100
+python code/reported_analyses.py --cohort-dir data/cohorts/mimic_pop --prefix heartwise hyperparameters
+python code/reported_analyses.py --cohort-dir data/cohorts/mimic_pop --prefix heartwise calibration-size
+python code/reported_analyses.py --cohort-dir data/cohorts/mimic_pop --prefix heartwise windows
+python code/reported_analyses.py --cohort-dir data/cohorts/mimic_pop --prefix heartwise subgroups
+python code/reported_analyses.py --cohort-dir data/cohorts/mimic_pop --prefix heartwise calibration-fit
+python code/reported_analyses.py --cohort-dir data/cohorts/mimic_pop --prefix heartwise clinical
+python code/charge_af.py
+python code/reported_analyses.py --cohort-dir data/cohorts/mh_muse --prefix heartwise muse-era --years 2017,2018,2019,2020,2021
+```
+
+`ablation` is Table 3. `controls` is farthest-neighbor search, and mismatched-site search when `--other-cohort` is set. `comparators` is T3A, LAME, AdaNPC, and the MSP gate. `repository` repeats smaller repositories and, with `--positives`, holds the number of outcome-positive repository ECGs fixed. `hyperparameters` is the Table S7 grid. `calibration-size` refits Platt scaling on smaller calibration sets. `windows` drops events inside 30 and 90 days and, when `patients.csv.gz` is present, drops competing deaths within 1,825 days. `subgroups` is age and sex, plus race from the latest admission. `calibration-fit` is the Table S8 intercept, slope, and integrated calibration index on Platt scores. `clinical` is CHA₂DS₂-VASc. `code/charge_af.py` is CHARGE-AF and the age-and-sex model. `muse-era` restricts MH-MUSE to the listed acquisition years and drops repository ECGs from the first test ECG onward. That command needs `ecg_time` on the MH-MUSE tables. The submitted MH-MUSE negatives and positives do not share acquisition years, so a same-era slice can leave one class empty and AUROC undefined.
 
 ### 5. Ten MIMIC traces
 

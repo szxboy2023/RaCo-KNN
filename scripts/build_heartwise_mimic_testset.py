@@ -4,7 +4,7 @@
 The upstream HeartWise scripts contain several hard-coded local paths. This
 script keeps the same cohort semantics but exposes paths as CLI arguments. It
 can also emit ``run_tta_pipeline``-compatible CSVs and ``.base64`` signals for
-the current JMIR project.
+this repository.
 """
 
 from __future__ import annotations
@@ -98,7 +98,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--skip-waveforms", action="store_true", help="Do not convert WFDB waveform files to npy.")
     parser.add_argument("--skip-manifest", action="store_true", help="Do not write HeartWise waveform manifest files.")
     parser.add_argument("--skip-labels", action="store_true", help="Do not build AF/AFL label tables.")
-    parser.add_argument("--write-tta", action="store_true", help="Write JMIR run_tta_pipeline-compatible files.")
+    parser.add_argument("--write-tta", action="store_true", help="Write base64 signals for the eligible ECGs.")
     parser.add_argument("--dry-run", action="store_true", help="Inspect inputs and planned outputs without writing data.")
     parser.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"])
     return parser.parse_args()
@@ -189,7 +189,7 @@ def convert_waveforms(merged: pd.DataFrame, mimic_ecg_dir: Path, overwrite: bool
 
 
 def reorder_mimic_to_jmir_leads(signal: np.ndarray) -> np.ndarray:
-    """Convert MIMIC order I,II,III,aVR,aVF,aVL,V1... to JMIR XML order."""
+    """Convert MIMIC order I,II,III,aVR,aVF,aVL,V1... to I,II,III,aVR,aVL,aVF,V1..."""
     if signal.shape[1] != 12:
         raise ValueError(f"Expected 12 leads, got shape {signal.shape}")
     return signal[:, [0, 1, 2, 3, 5, 4, 6, 7, 8, 9, 10, 11]]

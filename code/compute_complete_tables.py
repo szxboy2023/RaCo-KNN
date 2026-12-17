@@ -344,6 +344,10 @@ def main() -> None:
 
     # 1. Primary & Subgroup cluster CIs from score_cache
     for cohort in ["mimic_pop", "mimic_prec", "mh_muse"]:
+        cache_probe = CACHE_DIR / f"{COHORT_MAP[cohort]}_ResNet-50.npz"
+        if not cache_probe.is_file():
+            print(f"skip {cohort}: {cache_probe.name} is not in the score cache", flush=True)
+            continue
         out["primary"][cohort] = {}
         out["subgroups"][cohort] = {}
         for model in ["resnet50", "efficientnetv2"]:
@@ -397,53 +401,60 @@ def main() -> None:
 
     # 2. MH-MUSE comparators & repo size curve
     muse = _PATHS["mimic_pop"].parent / "mh_muse"
-    z_mhi_adapt = np.load(muse / "train.npy").astype(np.float32)
-    mhi_groups = np.load(CACHE_DIR / "MH-MUSE_ResNet-50.npz", allow_pickle=True)["subject"]
-    out["comparators"]["mh_muse"] = {}
-    for model, exp_dir in [
-        ("resnet50", muse / "heartwise"),
-        ("efficientnetv2", muse / "efficientnet"),
-    ]:
-        npz = np.load(exp_dir / "metrics/paper_plot_data_tta.npz", allow_pickle=True)
-        z_test = npz["feat_test"].astype(np.float32)
-        y_test = npz["y_test"].astype(int)
-        p_test = npz["p_base_raw"].astype(np.float64)
-        p_adapt = npz["p_train_cal"].astype(np.float64)
-        y_cal = npz["y_cal"].astype(int)
-        p_cal = npz["p_calibrate_cal_raw"].astype(np.float64)
-        p_raco = np.load(CACHE_DIR / f"MH-MUSE_{MODEL_MAP[model]}.npz")["p_raco_raw"].astype(np.float64)
+    if not (muse / "train.npy").is_file() or not (CACHE_DIR / "MH-MUSE_ResNet-50.npz").is_file():
+        print("skip MH-MUSE comparators: cohort embeddings or score cache are absent", flush=True)
+        muse = None
+    else:
+        z_mhi_adapt = np.load(muse / "train.npy").astype(np.float32)
+        mhi_groups = np.load(CACHE_DIR / "MH-MUSE_ResNet-50.npz", allow_pickle=True)["subject"]
+        out["comparators"]["mh_muse"] = {}
+        for model, exp_dir in [
+            ("resnet50", muse / "heartwise"),
+            ("efficientnetv2", muse / "efficientnet"),
+        ]:
+            npz = np.load(exp_dir / "metrics/paper_plot_data_tta.npz", allow_pickle=True)
+            z_test = npz["feat_test"].astype(np.float32)
+            y_test = npz["y_test"].astype(int)
+            p_test = npz["p_base_raw"].astype(np.float64)
+            p_adapt = npz["p_train_cal"].astype(np.float64)
+            y_cal = npz["y_cal"].astype(int)
+            p_cal = npz["p_calibrate_cal_raw"].astype(np.float64)
+            p_raco = np.load(CACHE_DIR / f"MH-MUSE_{MODEL_MAP[model]}.npz")["p_raco_raw"].astype(np.float64)
 
-        out["comparators"]["mh_muse"][model] = eval_comparators(
-            z_mhi_adapt, p_adapt, p_cal, y_cal, z_test, p_test, y_test, p_raco, mhi_groups
-        )
-        rng = np.random.default_rng(0)
-        size_res = {}
-        conf = entropy_confidence(p_test)
-        for sz in [100, 500, 1000, len(z_mhi_adapt)]:
-            if sz >= len(z_mhi_adapt):
-                size_res[str(sz)] = float(roc_auc_score(y_test, p_raco))
-            else:
-                aucs = []
-                for _ in range(5):
-                    idx_s = rng.choice(len(z_mhi_adapt), size=sz, replace=False)
-                    rs_s = compute_rationality_score(z_mhi_adapt[idx_s], z_test)
-                    knn_s = knn_mean_gpu(z_mhi_adapt[idx_s], p_adapt[idx_s], z_test, k=min(_K, sz), largest=False)
-                    pr = apply_strategy_c(p_test, rs_s, conf, knn_s)
-                    aucs.append(float(roc_auc_score(y_test, pr)))
-                size_res[str(sz)] = float(np.mean(aucs))
-        out["muse_repo_size"][model] = size_res
-        c = out["comparators"]["mh_muse"][model]
-        print(
-            f"[MUSE COMP] {model}: T3A={c['T3A']['auc']:.3f}, LAME={c['LAME']['auc']:.3f}, "
-            f"AdaNPC={c['AdaNPC']['auc']:.3f}, Far={c['Farthest-kNN control']['auc']:.3f}, repo={size_res}",
-            flush=True,
-        )
+            out["comparators"]["mh_muse"][model] = eval_comparators(
+                z_mhi_adapt, p_adapt, p_cal, y_cal, z_test, p_test, y_test, p_raco, mhi_groups
+            )
+            rng = np.random.default_rng(0)
+            size_res = {}
+            conf = entropy_confidence(p_test)
+            for sz in [100, 500, 1000, len(z_mhi_adapt)]:
+                if sz >= len(z_mhi_adapt):
+                    size_res[str(sz)] = float(roc_auc_score(y_test, p_raco))
+                else:
+                    aucs = []
+                    for _ in range(5):
+                        idx_s = rng.choice(len(z_mhi_adapt), size=sz, replace=False)
+                        rs_s = compute_rationality_score(z_mhi_adapt[idx_s], z_test)
+                        knn_s = knn_mean_gpu(z_mhi_adapt[idx_s], p_adapt[idx_s], z_test, k=min(_K, sz), largest=False)
+                        pr = apply_strategy_c(p_test, rs_s, conf, knn_s)
+                        aucs.append(float(roc_auc_score(y_test, pr)))
+                    size_res[str(sz)] = float(np.mean(aucs))
+            out["muse_repo_size"][model] = size_res
+            c = out["comparators"]["mh_muse"][model]
+            print(
+                f"[MUSE COMP] {model}: T3A={c['T3A']['auc']:.3f}, LAME={c['LAME']['auc']:.3f}, "
+                f"AdaNPC={c['AdaNPC']['auc']:.3f}, Far={c['Farthest-kNN control']['auc']:.3f}, repo={size_res}",
+                flush=True,
+            )
 
     # 3. MIMIC-Pop & MIMIC-Prec comparators
     for cohort, feat_dir, hold_dir in [
         ("mimic_pop", _PATHS["mimic_pop"], _PATHS["mimic_pop"]),
         ("mimic_prec", _PATHS["mimic_prec"], _PATHS["mimic_prec"]),
     ]:
+        if not (feat_dir / "train.npy").is_file() or not (CACHE_DIR / f"{COHORT_MAP[cohort]}_ResNet-50.npz").is_file():
+            print(f"skip {cohort} comparators: embeddings or score cache are absent", flush=True)
+            continue
         out["comparators"][cohort] = {}
         z_adapt = np.load(feat_dir / "train.npy").astype(np.float32)
         z_test = np.load(feat_dir / "test.npy").astype(np.float32)

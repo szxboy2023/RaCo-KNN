@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the HeartWise ECG-AI AF model on existing JMIR .base64 ECG signals.
+"""Run the HeartWise ECG-AI AF model on stored .base64 ECG signals.
 
 This avoids creating HeartWise-style full-size NPY files. The MIMIC .base64
 files produced by build_heartwise_mimic_testset.py are already downsampled to
@@ -28,7 +28,7 @@ from heartwise_tta_views import average_multiview_predictions  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="HeartWise inference on JMIR base64 ECG files.")
+    parser = argparse.ArgumentParser(description="HeartWise inference on stored base64 ECG files.")
     parser.add_argument("--csv", required=True, type=Path, help="CSV with file_name or afib_ecg_file_name.")
     parser.add_argument("--signals-dir", required=True, type=Path, help="Directory containing .base64 ECG files.")
     parser.add_argument("--output-csv", required=True, type=Path, help="Output CSV with file_name,pred.")
@@ -40,12 +40,11 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--dataset",
-        choices=["MHI", "MIMIC", "JMIR", "mhi", "mimic", "jmir"],
+        choices=["MHI", "MIMIC", "preprocessed", "mhi", "mimic"],
         default="MIMIC",
         help=(
-            "Input signal domain for normalization. MHI/MIMIC use config.json stats for raw MUSE "
-            "or MIMIC µV waveforms. JMIR skips dataset z-score (identity) for originbase64 produced "
-            "by the JMIR denoise/spectral-scaling pipeline."
+            "Input signal domain for normalization. MHI and MIMIC use config.json stats for raw MUSE "
+            "or MIMIC microvolt waveforms. preprocessed skips the z-score because the files are already scaled."
         ),
     )
     parser.add_argument("--batch-size", type=int, default=256)
@@ -124,7 +123,8 @@ def _load_heartwise_model(weights_dir: Path):
     except ImportError as exc:
         raise SystemExit(
             "HeartWise inference requires tensorflow==2.13 and tensorflow-addons.\n"
-            "Use: /root/miniconda3/envs/py39_env/bin/python scripts/predict_heartwise_base64.py ...\n"
+            "Use the Python 3.9 environment from requirements-resnet50.txt:\n"
+            "  python3.9 scripts/predict_heartwise_base64.py ...\n"
             f"Original error: {exc}"
         ) from exc
 
@@ -133,7 +133,7 @@ def _load_heartwise_model(weights_dir: Path):
     if not tf.__version__.startswith("2.13"):
         raise SystemExit(
             f"HeartWise best_model.h5 needs TensorFlow 2.13, but found {tf.__version__}.\n"
-            "Use: /root/miniconda3/envs/py39_env/bin/python scripts/predict_heartwise_base64.py ..."
+            "Use the Python 3.9 environment from requirements-resnet50.txt: python3.9 scripts/predict_heartwise_base64.py ..."
         )
 
     return load_model, tfa
@@ -148,10 +148,10 @@ def main() -> None:
     with (args.weights_dir / "config.json").open() as f:
         config = json.load(f)
     dataset_key = args.dataset.upper()
-    if dataset_key == "JMIR":
+    if dataset_key == "PREPROCESSED":
         mean, std = 0.0, 1.0
         print(
-            "HeartWise normalization: dataset=JMIR (identity; signals already JMIR-preprocessed)",
+            "HeartWise normalization: dataset=preprocessed (identity; signals already scaled)",
             flush=True,
         )
     else:
