@@ -13,6 +13,14 @@ Headline test-set AUROC, patient-cluster bootstrap, 1,000 draws, seed 0:
 
 A new build matches these values when it uses the same DeepECG study split, the same patient roles, and the saved specialist scores. A fresh patient split changes the test set, so the AUROC will move.
 
+## Method
+
+Figure 1 is the submitted cohort diagram and the RaCo-KNN workflow. It is stored at `figure/Figure_1.png`. The figure script does not redraw it.
+
+![Figure 1. Patient-level partitions in the three evaluation scenarios, and RaCo-KNN inference with separate calibration.](figure/Figure_1.png)
+
+Panel A counts ECGs, with patients in parentheses. MIMIC-Pop keeps every eligible ECG and does not require follow-up after the tracing. MIMIC-Prec keeps an ECG when atrial fibrillation occurs within 5 years or the record stays free of atrial fibrillation for at least 5 years. Patient roles are assigned before the DeepECG pretraining split is applied, and patients are not reassigned after that exclusion. MH-MUSE starts from 7,352 ECGs in 4,477 patients and excludes 2,103, leaving 5,249 ECGs in 4,101 patients. Panel B is the frozen-weight fusion: the neighborhood mean of 21 repository probabilities, the Mahalanobis reliability of the query embedding, and the confidence of the specialist probability. Platt scaling and the decision threshold are fit on the calibration set and then applied unchanged.
+
 ## Environment
 
 Two environments. They do not share a Python version.
@@ -218,7 +226,7 @@ python code/figures/make_tsne_figure.py
 python code/compute_complete_tables.py
 ```
 
-`compute_complete_tables.py` writes `result/complete_metrics_and_tables.json`. It skips a cohort whose score cache or embeddings are absent, so a MIMIC-only run does not require MH-MUSE. Figure scripts write into `result/`. Death dates are read from `data/mimic-iv/hosp`. MH-MUSE embeddings, when you have them, go in `data/cohorts/mh_muse/`.
+`compute_complete_tables.py` writes `result/complete_metrics_and_tables.json`. It skips a cohort whose score cache or embeddings are absent, so a MIMIC-only run does not require MH-MUSE. `make_figures.py` writes Figures 2–5 and the calibration-component figure into `result/`. Figure 1 is the image in the Method section. Death dates are read from `data/mimic-iv/hosp`. MH-MUSE embeddings, when you have them, go in `data/cohorts/mh_muse/`.
 
 `code/reported_analyses.py` is the entry point for the other reported analyses. Point `--cohort-dir` at `data/cohorts/mimic_pop` or `mimic_prec`, and `--prefix` at `heartwise` or `jit`. A new public split will not match the manuscript counts.
 

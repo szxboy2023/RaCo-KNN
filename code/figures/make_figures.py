@@ -1,4 +1,4 @@
-"""Figures 1–5 and S3 (calibration components) from the DeepECG-test cohorts.
+"""Figures 2–5 and the calibration-component figure from the score cache.
 
 MIMIC-Pop is the acquisition-time cohort. Youden thresholds are fit on
 calibration-set Platt scores and applied unchanged to the test set.
@@ -14,7 +14,6 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 import numpy as np
 import pandas as pd
 from sklearn.metrics import average_precision_score, brier_score_loss, precision_recall_curve, roc_auc_score, roc_curve
@@ -42,26 +41,11 @@ CACHE = ROOT / "result" / "score_cache"
 _CFG = load_config()
 N_BOOT = int(_CFG["uncertainty"]["n_boot"])
 SEED = int(_CFG["uncertainty"]["primary_seed"])
-_K = int(_CFG["fusion"]["knn_k"])
-_ALPHA = float(_CFG["fusion"]["alpha"])
-_BETA = float(_CFG["fusion"]["beta"])
-_P99 = float(_CFG["reliability"]["calibrate_percentile"])
-_SHRINK = float(_CFG["reliability"]["covariance_shrinkage"])
-
-
-def _shown(value: float) -> str:
-    number = float(value)
-    if number.is_integer():
-        return str(int(number))
-    return str(number)
-
-
 BLUE = "#1F4E79"
 CORAL = "#C65D4E"
 BLUE_SOFT = "#6C9AC3"
 CORAL_SOFT = "#DF9386"
 SLATE = "#334155"
-BORDER = "#64748B"
 
 
 def style() -> None:
@@ -194,226 +178,6 @@ def save(fig, name: str) -> None:
     fig.savefig(OUT / f"{name}.png", dpi=300, bbox_inches="tight")
     plt.close(fig)
     print("wrote", name, flush=True)
-
-
-def _draw_box(ax, x, y, w, h, text, fc="#F8FAFC", ec=BORDER, lw=1.1, fontsize=9.2, bold_first=False, align="center"):
-    patch = FancyBboxPatch(
-        (x, y),
-        w,
-        h,
-        boxstyle="round,pad=0.006,rounding_size=0.012",
-        facecolor=fc,
-        edgecolor=ec,
-        linewidth=lw,
-    )
-    ax.add_patch(patch)
-    if bold_first and "\n" in text:
-        first, rest = text.split("\n", 1)
-        ax.text(
-            x + w / 2,
-            y + h - 0.022 if h > 0.08 else y + h * 0.68,
-            first,
-            ha="center",
-            va="center",
-            fontsize=fontsize + 0.3,
-            fontweight="bold",
-            color="#0F172A",
-        )
-        ax.text(
-            x + w / 2 if align == "center" else x + 0.012,
-            y + (h - 0.024) * 0.44 if h > 0.08 else y + h * 0.28,
-            rest,
-            ha=align,
-            va="center",
-            fontsize=fontsize - 0.3,
-            color="#1E293B",
-            linespacing=1.22,
-        )
-    else:
-        ax.text(
-            x + (w / 2 if align == "center" else 0.012),
-            y + h / 2,
-            text,
-            ha=align,
-            va="center",
-            fontsize=fontsize,
-            color="#0F172A",
-            linespacing=1.24,
-        )
-
-
-def _arrow(ax, x0, y0, x1, y1, color="#475569", lw=1.15):
-    arr = FancyArrowPatch(
-        (x0, y0),
-        (x1, y1),
-        arrowstyle="-|>,head_length=5.5,head_width=3.2",
-        color=color,
-        linewidth=lw,
-        mutation_scale=1.0,
-    )
-    ax.add_patch(arr)
-
-
-def figure1() -> None:
-    """Two-panel Figure 1: (A) Revised cohort construction & splits; (B) Simplified RaCo-KNN workflow."""
-    fig = plt.figure(figsize=(13.6, 8.8))
-    gs = fig.add_gridspec(2, 1, height_ratios=[1.22, 0.88], hspace=0.14)
-
-    # Panel A: Cohort selection flowchart
-    ax_a = fig.add_subplot(gs[0])
-    ax_a.set_xlim(0, 1)
-    ax_a.set_ylim(0, 1)
-    ax_a.axis("off")
-    ax_a.text(0.0, 0.985, "A. Validation Cohort Derivation and Patient-Disjoint Partitions", fontsize=12.5, fontweight="bold", va="top", color="#0F172A")
-
-    # Left: MIMIC-IV source
-    _draw_box(
-        ax_a, 0.015, 0.80, 0.59, 0.13,
-        "MIMIC-IV v2.2 & MIMIC-IV-ECG Source Pool\n800,035 12-lead ECG recordings from 161,352 unique adult patients",
-        fc="#EFF6FF", ec=BLUE, lw=1.3, fontsize=9.4, bold_first=True,
-    )
-    _arrow(ax_a, 0.31, 0.80, 0.31, 0.72)
-
-    # Exclusion box for MIMIC
-    _draw_box(
-        ax_a, 0.34, 0.555, 0.275, 0.195,
-        "Excluded before evaluation:\n• DeepECG-SSL pretraining split\n  (254,778 ECGs; 64,231 patients)\n• Non-sinus rhythm, age <18 y,\n  prior AF, or unreadable trace",
-        fc="#FFF7ED", ec="#C2410C", lw=1.0, fontsize=8.5, bold_first=True, align="left",
-    )
-    _arrow(ax_a, 0.31, 0.755, 0.34, 0.655, color="#C2410C", lw=1.0)
-
-    # Split to MIMIC-Pop and MIMIC-Prec
-    ax_a.plot([0.155, 0.465], [0.515, 0.515], color="#475569", lw=1.15)
-    ax_a.plot([0.31, 0.31], [0.72, 0.515], color="#475569", lw=1.15)
-    _arrow(ax_a, 0.155, 0.515, 0.155, 0.465)
-    _arrow(ax_a, 0.465, 0.515, 0.465, 0.465)
-
-    _draw_box(
-        ax_a, 0.015, 0.31, 0.28, 0.15,
-        "MIMIC-Pop (Acquisition-Time Rule)\n302,959 ECGs (92,298 patients)\nNo post-ECG follow-up filter;\nDeepECG train excluded",
-        fc="#F1F5F9", ec=BLUE, lw=1.15, fontsize=8.6, bold_first=True,
-    )
-    _draw_box(
-        ax_a, 0.325, 0.31, 0.28, 0.15,
-        "MIMIC-Prec (5-Year Window Rule)\n45,832 ECGs (18,841 patients)\nConfirmed ≥5-y AF-free follow-up or\nincident AF ≤5 y; DeepECG test only",
-        fc="#F1F5F9", ec=BLUE, lw=1.15, fontsize=8.6, bold_first=True,
-    )
-
-    # Three partitions under MIMIC-Pop
-    for i, (title, body, fc_c) in enumerate([
-        ("Unlabeled Adaptation", "211,566 ECGs\n(58,682 pts)", "#F8FAFC"),
-        ("Labeled Calibration", "918 ECGs\n(333 pts; 8.6% AF)", "#F0FDF4"),
-        ("Labeled Test Set", "90,475 ECGs\n(33,283 pts; 9.6% AF)", "#EFF6FF"),
-    ]):
-        bx = 0.010 + i * 0.098
-        _arrow(ax_a, 0.155, 0.31, bx + 0.046, 0.21)
-        _draw_box(ax_a, bx, 0.03, 0.093, 0.175, f"{title}\n{body}", fc=fc_c, ec=BORDER, fontsize=7.8, bold_first=True)
-
-    # Three partitions under MIMIC-Prec
-    for i, (title, body, fc_c) in enumerate([
-        ("Unlabeled Adaptation", "22,403 ECGs\n(9,240 pts)", "#F8FAFC"),
-        ("Labeled Calibration", "721 ECGs\n(292 pts; 30.2% AF)", "#F0FDF4"),
-        ("Labeled Test Set", "22,708 ECGs\n(9,309 pts; 28.7% AF)", "#EFF6FF"),
-    ]):
-        bx = 0.320 + i * 0.098
-        _arrow(ax_a, 0.465, 0.31, bx + 0.046, 0.21)
-        _draw_box(ax_a, bx, 0.03, 0.093, 0.175, f"{title}\n{body}", fc=fc_c, ec=BORDER, fontsize=7.8, bold_first=True)
-
-    # Vertical divider
-    ax_a.plot([0.635, 0.635], [0.03, 0.94], color="#CBD5E1", lw=1.0, ls="--")
-
-    # Right: MH-MUSE source
-    _draw_box(
-        ax_a, 0.66, 0.80, 0.325, 0.13,
-        "MH-MUSE External Source Pool\n8,040 12-lead ECGs from 4,998 patients (Shanghai, 2009–2023)",
-        fc="#FEF2F2", ec=CORAL, lw=1.3, fontsize=9.1, bold_first=True,
-    )
-    _arrow(ax_a, 0.822, 0.80, 0.822, 0.465)
-    _draw_box(
-        ax_a, 0.68, 0.565, 0.285, 0.18,
-        "Excluded (2,791 ECGs):\n• Missing patient ID (37 ECGs)\n• Recorded >5 y before AF (1,080 ECGs)\n• Follow-up <5 y or ambiguous (1,674 ECGs)",
-        fc="#FFF7ED", ec="#C2410C", lw=1.0, fontsize=8.4, bold_first=True, align="left",
-    )
-    _draw_box(
-        ax_a, 0.66, 0.31, 0.325, 0.15,
-        "MH-MUSE Analytical Cohort\n5,249 sinus-rhythm ECGs (4,101 patients)\nPatient-disjoint adaptation, calibration, and test splits",
-        fc="#F1F5F9", ec=CORAL, lw=1.15, fontsize=8.6, bold_first=True,
-    )
-    for i, (title, body, fc_c) in enumerate([
-        ("Unlabeled Adaptation", "2,751 ECGs\n(2,445 pts)", "#F8FAFC"),
-        ("Labeled Calibration", "502 ECGs\n(350 pts; 50.2% AF)", "#F0FDF4"),
-        ("Labeled Test Set", "1,996 ECGs\n(1,306 pts; 45.0% AF)", "#FEF2F2"),
-    ]):
-        bx = 0.655 + i * 0.112
-        _arrow(ax_a, 0.822, 0.31, bx + 0.053, 0.21)
-        _draw_box(ax_a, bx, 0.03, 0.106, 0.175, f"{title}\n{body}", fc=fc_c, ec=BORDER, fontsize=7.9, bold_first=True)
-
-    # Panel B: Simplified RaCo-KNN Inference & Post-Hoc Calibration Workflow
-    ax_b = fig.add_subplot(gs[1])
-    ax_b.set_xlim(0, 1)
-    ax_b.set_ylim(0, 1)
-    ax_b.axis("off")
-    ax_b.text(0.0, 0.97, "B. Simplified RaCo-KNN Source-Free Inference and Decoupled Calibration Workflow", fontsize=12.5, fontweight="bold", va="top", color="#0F172A")
-
-    # Stage 1: Inputs & Frozen backbones
-    _draw_box(
-        ax_b, 0.015, 0.54, 0.18, 0.32,
-        "Unlabeled Site Repository\n(No outcome labels used)\nStore frozen z_i (768-D)\nand frozen p_i for each ECG",
-        fc="#F8FAFC", ec=BORDER, lw=1.15, fontsize=8.6, bold_first=True,
-    )
-    _draw_box(
-        ax_b, 0.015, 0.12, 0.18, 0.32,
-        "Query Sinus ECG x\nProcessed once by frozen:\n1) Specialist model → p\n2) DeepECG-SSL → z (768-D)",
-        fc="#EFF6FF", ec=BLUE, lw=1.2, fontsize=8.6, bold_first=True,
-    )
-    _arrow(ax_b, 0.195, 0.70, 0.24, 0.70)
-    _arrow(ax_b, 0.195, 0.28, 0.24, 0.28)
-    _arrow(ax_b, 0.195, 0.64, 0.24, 0.48)
-    _arrow(ax_b, 0.195, 0.34, 0.24, 0.66)
-
-    # Stage 2: Three signals
-    _draw_box(
-        ax_b, 0.24, 0.64, 0.23, 0.23,
-        f"Neighborhood Consensus (p_kNN)\nEuclidean k={_K} nearest repository\nECGs in SSL space; mean frozen p_i",
-        fc="#F1F5F9", ec=BLUE, lw=1.1, fontsize=8.5, bold_first=True,
-    )
-    _draw_box(
-        ax_b, 0.24, 0.36, 0.23, 0.23,
-        f"Mahalanobis Reliability R(z)\nd_M(z) to repository (μ, Σ_{_shown(_SHRINK)});\nR(z) = clip(1 − d_M / d_{_shown(_P99)}, 0, 1)",
-        fc="#F1F5F9", ec=BLUE, lw=1.1, fontsize=8.5, bold_first=True,
-    )
-    _draw_box(
-        ax_b, 0.24, 0.08, 0.23, 0.23,
-        "Predictive Confidence C(p)\nOne minus binary Shannon entropy:\nC(p) = 1 − H_2(p)  ∈ [0, 1]",
-        fc="#F1F5F9", ec=BLUE, lw=1.1, fontsize=8.5, bold_first=True,
-    )
-
-    _arrow(ax_b, 0.47, 0.75, 0.52, 0.56)
-    _arrow(ax_b, 0.47, 0.475, 0.52, 0.475)
-    _arrow(ax_b, 0.47, 0.195, 0.52, 0.39)
-
-    # Stage 3: Adaptive Fusion (Label-Free Ranking)
-    _draw_box(
-        ax_b, 0.52, 0.22, 0.225, 0.54,
-        "Reliability-Aware Gated Fusion\n(Zero target labels; weights fixed)\n\n"
-        "w = σ(α(R − 0.5) + β(C − 0.5))\n"
-        "p_raco = w · p + (1 − w) · p_kNN\n"
-        f"(α = {_shown(_ALPHA)}, β = {_shown(_BETA)}, k = {_K})\n\n"
-        "Used directly for AUROC / AUPRC",
-        fc="#FEF2F2", ec=CORAL, lw=1.3, fontsize=8.5, bold_first=True,
-    )
-    _arrow(ax_b, 0.745, 0.49, 0.79, 0.49)
-
-    # Stage 4: Decoupled Post-Hoc Calibration
-    _draw_box(
-        ax_b, 0.79, 0.22, 0.195, 0.54,
-        "Decoupled Post-Hoc Stage\n(Small Labeled Calibration Set)\n\n"
-        "• Separate Platt scaling fit for\n  baseline and RaCo-KNN\n"
-        "• Freeze calibration Youden\n  threshold → Test-set Brier,\n  DCA, Sens / Spec / F1",
-        fc="#F0FDF4", ec="#15803D", lw=1.2, fontsize=8.4, bold_first=True,
-    )
-
-    save(fig, "Figure_1_workflow_cohorts")
 
 
 def _panel_tag(ax, letter: str) -> None:
@@ -646,7 +410,6 @@ def build_scores() -> dict:
 def main() -> None:
     style()
     packs = build_scores()
-    figure1()
     figure2(packs)
     figure3(packs)
     figure4(packs)
