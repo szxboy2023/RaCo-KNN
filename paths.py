@@ -21,7 +21,7 @@ def default_paths() -> dict[str, Path]:
         "mimic_hosp_dir": data / "mimic-iv" / "hosp",
         "heartwise_dir": data / "heartwise_mimic",
         "signals_dir": root / "originbase64_mimic",
-        "split_csv": data / "mimic_split_DeepECG.csv",
+        "split_csv": data / "mimic_split_generated_placeholder.csv",
         "final_ecg_rows": data / "heartwise_mimic" / "data-tables" / "final_ecg_rows.csv",
         "mimic_pop": data / "cohorts" / "mimic_pop",
         "mimic_prec": data / "cohorts" / "mimic_prec",

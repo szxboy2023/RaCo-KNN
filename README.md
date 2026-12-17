@@ -52,14 +52,14 @@ Put them under `data/` in this repository. `paths.py` function `default_paths` i
 | `patients.csv.gz`, `admissions.csv.gz`, `diagnoses_icd.csv.gz` | `data/mimic-iv/hosp` |
 | Label table written by the build script | `data/heartwise_mimic/data-tables/final_ecg_rows.csv` |
 | 2500 x 12 base64 signals | `originbase64_mimic/` |
-| Study split used by default | `data/mimic_split_DeepECG.csv` |
+| Generated placeholder study split | `data/mimic_split_generated_placeholder.csv` |
 
-`data/mimic_split_DeepECG.csv` has columns `subject_id`, `study_id`, `split`, and `passed_qc`. After the MIMIC-IV-ECG record list is on disk, build a split whose ids match those studies:
+`data/mimic_split_generated_placeholder.csv` is a generated stand-in, not the DeepECG author split. It has columns `subject_id`, `study_id`, `split`, and `passed_qc`. After the MIMIC-IV-ECG record list is on disk, rebuild it so the ids match those studies:
 
 ```bash
 python scripts/make_placeholder_split.py \
   --record-list data/mimic-iv-ecg/1.0/record_list.csv \
-  --output data/mimic_split_DeepECG.csv
+  --output data/mimic_split_generated_placeholder.csv
 ```
 
 `subject_id` and `study_id` are copied from `record_list.csv`. Each patient is assigned `train` or `test` with seed 0 and equal probability, and every study of that patient gets the same label. `passed_qc` is 1. This is not the DeepECG author split. Studies labeled `train` stay out of the adaptation repository, the calibration set, and the test set. To reproduce the paper, request the author split and replace this file.
@@ -137,7 +137,7 @@ This writes `final_ecg_rows.csv`. `--write-tta` is required for the `.base64` fi
 python build_cohorts.py
 ```
 
-This reads `data/heartwise_mimic/data-tables/final_ecg_rows.csv` and `data/mimic_split_DeepECG.csv`, then writes `data/cohorts/mimic_pop/` and `data/cohorts/mimic_prec/`. Each directory gets `tta_test.csv`, `tta_calibrate.csv`, and `tta_train_unlabeled.csv`.
+This reads `data/heartwise_mimic/data-tables/final_ecg_rows.csv` and `data/mimic_split_generated_placeholder.csv`, then writes `data/cohorts/mimic_pop/` and `data/cohorts/mimic_prec/`. Each directory gets `tta_test.csv`, `tta_calibrate.csv`, and `tta_train_unlabeled.csv`.
 
 Patient roles are assigned once on each cohort's eligible patients, before the DeepECG file is applied. Unique patient ids are sorted, shuffled with seed 0, and the first 500 become calibration. Half of the remaining patients become test and half become the repository. Pop and Prec draw separately. The split file does not draw patients again. Train studies are removed and each ECG keeps its patient role. Pop test and calibration then keep only test-split studies; a test or calibration patient's other studies are dropped rather than moved into the repository. The Pop repository keeps the remaining patients' non-train studies, including studies absent from the split file. Prec test, calibration, and repository keep only test-split studies, so the calibration count can fall below 500. To reproduce the paper, replace the pseudo split with the file from the DeepECG authors. The published 90,475 and 22,708 also depend on the label table and waveforms used for that run.
 

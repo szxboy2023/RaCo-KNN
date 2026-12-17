@@ -11,7 +11,7 @@ __pycache__/
 *.bin
 *.tar.gz
 *.csv
-!data/mimic_split_DeepECG.csv
+!data/mimic_split_generated_placeholder.csv
 examples/sample_manifest.csv
 examples/predictions.csv
 originbase64_mimic/
